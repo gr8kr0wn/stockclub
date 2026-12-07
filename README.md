@@ -10,7 +10,7 @@ Stock clubs on Base Sepolia (testnet). Create a ticker, join it, post, run chall
 - Create a club paired with a stock and open it at `/club/yourticker`.
 - Post, run challenges, and check the leaderboard.
 - Open **Holdings** on any club paired with a stock and claim 5 free test shares (once an hour). They sit in your own wallet. The club pools nothing.
-- Creating a club paired with a stock also creates that stock's test token from your wallet, if it doesn't exist yet. Older clubs get a **Create test token** button instead.
+- Every stock has a test token waiting. If nobody has claimed one for that stock yet, the first claim creates it and sends the shares in the same transaction.
 
 ## Test stock tokens
 

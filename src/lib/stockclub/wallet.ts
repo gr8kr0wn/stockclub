@@ -252,17 +252,13 @@ export async function claimTestShares(provider: Provider, address: Address, toke
 }
 
 /**
- * Makes sure a test token exists for this stock, creating it from the user's wallet if not.
- * Returns the token address, or null when there is no factory.
+ * One transaction for a stock with no test token yet: the factory creates it and gives this wallet 5 test shares.
  */
-export async function ensureTestToken(provider: Provider, address: Address, underlying: string): Promise<Address | null> {
-  if (!TEST_STOCK_FACTORY) return null;
-  const factory = TEST_STOCK_FACTORY as Address;
-  const existing = await reader().readContract({ address: factory, abi: TEST_STOCK_FACTORY_ABI, functionName: "tokenFor", args: [underlying] });
-  if (existing !== zeroAddress) return existing;
-  const data = encodeFunctionData({ abi: TEST_STOCK_FACTORY_ABI, functionName: "create", args: [underlying] });
-  const hash = await clubClient(provider, address).sendTransaction({ account: address, chain: baseSepolia, to: factory, data });
+export async function claimNewStock(provider: Provider, address: Address, underlying: string): Promise<Hex> {
+  if (!TEST_STOCK_FACTORY) throw new Error("Test tokens are not set up yet.");
+  const data = encodeFunctionData({ abi: TEST_STOCK_FACTORY_ABI, functionName: "claim", args: [underlying] });
+  const hash = await clubClient(provider, address).sendTransaction({ account: address, chain: baseSepolia, to: TEST_STOCK_FACTORY as Address, data });
   const receipt = await reader().waitForTransactionReceipt({ hash });
-  if (receipt.status !== "success") throw new Error("Base Sepolia did not create the test token.");
-  return reader().readContract({ address: factory, abi: TEST_STOCK_FACTORY_ABI, functionName: "tokenFor", args: [underlying] });
+  if (receipt.status !== "success") throw new Error("The claim failed. Each wallet can claim once an hour.");
+  return hash;
 }

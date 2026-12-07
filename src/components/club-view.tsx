@@ -509,7 +509,7 @@ function HoldingsPanel({
 }) {
   const { holdings, reload } = useHoldings();
   const faucet = useStock((s) => s.testFaucet);
-  const createToken = useStock((s) => s.createTestToken);
+  const claimStock = useStock((s) => s.claimStock);
   const busy = useStock((s) => s.busy);
   const row = holdings.clubs.find((item) => item.ticker === ticker) ?? null;
   const token = row?.token ?? null;
@@ -538,11 +538,11 @@ function HoldingsPanel({
         <p className="kicker">
           <span>Testnet only · no value</span>
         </p>
-        <h2>No test token for {stockSymbol} yet</h2>
+        <h2>{underlying ? `t${underlying}c held by members` : `No test token for ${stockSymbol}`}</h2>
         {underlying ? (
           <>
             <p className="muted">
-              Anyone can create it with one Base Sepolia transaction. After that, members can claim free test shares here.
+              Nobody has claimed yet. The first claim creates the token and sends you 5 test shares, all in one transaction.
             </p>
             <div className="holdings-actions">
               {connected ? (
@@ -551,19 +551,20 @@ function HoldingsPanel({
                   className="btn btn-lime"
                   disabled={busy}
                   onClick={() =>
-                    void createToken(stockSymbol).then((result) => {
+                    void claimStock(stockSymbol).then((result) => {
                       if (result.ok) reload();
                     })
                   }
                 >
-                  Create test t{underlying}c
+                  Get 5 test t{underlying}c
                 </button>
               ) : (
                 <button type="button" className="btn btn-lime" onClick={onConnect}>
-                  Connect to create it
+                  Connect to get test shares
                 </button>
               )}
             </div>
+            {connected && !member ? <p className="muted">Join the club so your shares count here.</p> : null}
           </>
         ) : (
           <p className="muted">{stockSymbol} can't get a test token: the ticker is too long or uses unusual characters.</p>

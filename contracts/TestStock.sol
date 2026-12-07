@@ -16,6 +16,8 @@ contract TestStock {
     uint256 public constant FAUCET_COOLDOWN = 1 hours;
 
     address public owner;
+    /// The factory that created this token. It can hand out faucet claims for a wallet.
+    address public minter;
     uint256 public totalSupply;
     uint256 public uiMultiplier = WAD;
 
@@ -32,6 +34,7 @@ contract TestStock {
         symbol = symbol_;
         underlying = underlying_;
         owner = owner_ == address(0) ? msg.sender : owner_;
+        minter = msg.sender;
     }
 
     function WAD_PRECISION() external pure returns (uint256) {
@@ -61,11 +64,21 @@ contract TestStock {
 
     /// Free test shares, at most once an hour per wallet.
     function faucet() external {
-        require(block.timestamp >= lastFaucet[msg.sender] + FAUCET_COOLDOWN, "wait");
-        lastFaucet[msg.sender] = block.timestamp;
+        _drip(msg.sender);
+    }
+
+    /// The factory claims on a wallet's behalf, so creating a token and claiming is one transaction.
+    function faucetFor(address who) external {
+        require(msg.sender == minter, "minter");
+        _drip(who);
+    }
+
+    function _drip(address who) private {
+        require(block.timestamp >= lastFaucet[who] + FAUCET_COOLDOWN, "wait");
+        lastFaucet[who] = block.timestamp;
         totalSupply += FAUCET_AMOUNT;
-        balanceOf[msg.sender] += FAUCET_AMOUNT;
-        emit Transfer(address(0), msg.sender, FAUCET_AMOUNT);
+        balanceOf[who] += FAUCET_AMOUNT;
+        emit Transfer(address(0), who, FAUCET_AMOUNT);
     }
 
     /// Owner can simulate a dividend or split, like Coinbase raising the multiplier.
@@ -135,7 +148,7 @@ contract TestStockFactory {
         emit Created(underlying_, token, msg.sender);
     }
 
-    function create(string calldata underlying_) external returns (address token) {
+    function create(string calldata underlying_) public returns (address token) {
         bytes memory raw = bytes(underlying_);
         require(_valid(raw), "ticker");
         bytes32 key = keccak256(raw);
@@ -146,6 +159,14 @@ contract TestStockFactory {
         tokenOf[key] = token;
         tokens.push(token);
         emit Created(underlying_, token, msg.sender);
+    }
+
+    /// One transaction for any stock: creates its token if it doesn't exist yet, then gives the caller 5 test shares.
+    /// Only works for tokens this factory created. Older registered tokens use their own faucet().
+    function claim(string calldata underlying_) external returns (address token) {
+        token = tokenOf[keccak256(bytes(underlying_))];
+        if (token == address(0)) token = create(underlying_);
+        TestStock(token).faucetFor(msg.sender);
     }
 
     /// Upper-case tickers as Yahoo writes them: A-Z, 0-9, and - . ^ =, at most 16 characters.
