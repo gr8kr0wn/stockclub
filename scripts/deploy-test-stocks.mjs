@@ -33,7 +33,7 @@ for (const stock of TEST_STOCKS) {
   const hash = await wallet.deployContract({
     abi: TEST_STOCK_ABI,
     bytecode: TEST_STOCK_BYTECODE,
-    args: [stock.name, stock.symbol, stock.underlying],
+    args: [stock.name, stock.symbol, stock.underlying, account.address],
     account,
     chain: baseSepolia,
   });

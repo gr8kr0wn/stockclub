@@ -91,22 +91,30 @@ export function NavBoard() {
         </small>
       </header>
       <div className="nav-grid">
-        {priced.slice(0, 12).map((token) => {
-          const existing = clubs.find(
-            (club) =>
-              club.stockSymbol?.toUpperCase().replace(/\./g, "-") === token.ticker || club.ticker === tickerFromSymbol(token.ticker),
-          );
-          const href = existing
-            ? `/club/${existing.ticker.toLowerCase()}`
-            : `/create?symbol=${encodeURIComponent(token.ticker)}&name=${encodeURIComponent(token.name)}&type=Stock`;
-          return (
-            <a key={token.contract} className="nav-cell" href={href}>
-              <strong>{token.symbol}</strong>
-              <span>{token.nav?.toLocaleString("en-US", { style: "currency", currency: "USD" })}</span>
-              <small>{existing ? `${existing.ticker} club` : "Start a club"}</small>
-            </a>
-          );
-        })}
+        {priced
+          .map((token) => ({
+            token,
+            existing:
+              clubs.find(
+                (club) =>
+                  club.stockSymbol?.toUpperCase().replace(/\./g, "-") === token.ticker || club.ticker === tickerFromSymbol(token.ticker),
+              ) ?? null,
+          }))
+          // Stocks that already have a club come first, so they are never cut off.
+          .sort((a, b) => Number(Boolean(b.existing)) - Number(Boolean(a.existing)))
+          .slice(0, 16)
+          .map(({ token, existing }) => {
+            const href = existing
+              ? `/club/${existing.ticker.toLowerCase()}`
+              : `/create?symbol=${encodeURIComponent(token.ticker)}&name=${encodeURIComponent(token.name)}&type=Stock`;
+            return (
+              <a key={token.contract} className="nav-cell" href={href}>
+                <strong>{token.symbol}</strong>
+                <span>{token.nav?.toLocaleString("en-US", { style: "currency", currency: "USD" })}</span>
+                <small>{existing ? `${existing.ticker} club` : "Start a club"}</small>
+              </a>
+            );
+          })}
       </div>
     </section>
   );

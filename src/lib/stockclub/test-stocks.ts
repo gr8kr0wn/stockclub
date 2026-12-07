@@ -3,6 +3,9 @@
  * scripts/deploy-test-stocks.mjs fills in the addresses after it deploys them.
  * `underlying` is the real ticker a club is paired with (Yahoo style, e.g. BRK-B).
  */
+/** Creates a test token for any stock on demand. scripts/deploy-test-factory.mjs sets this. */
+export const TEST_STOCK_FACTORY: string | null = "0xddea6612c05452f2778a6dcc1760f04c4d3e6622";
+
 export type TestStockInfo = {
   underlying: string;
   symbol: string;
@@ -19,6 +22,8 @@ export const TEST_STOCKS: TestStockInfo[] = [
   { underlying: "AMZN", symbol: "tAMZNc", name: "Test Amazon", address: "0x56d6a678929821577638132d5fd4fe001af319a4" },
   { underlying: "MSFT", symbol: "tMSFTc", name: "Test Microsoft", address: "0x788c20acfc320d0f6ce4ef875fdfc364502868a0" },
   { underlying: "COIN", symbol: "tCOINc", name: "Test Coinbase", address: "0x59820448d74b607dbef60c8f439398eb59fde48f" },
+  { underlying: "ETH-USD", symbol: "tETH-USDc", name: "Test ETH-USD", address: "0x1B3e5710021292D178b071e5f6f702aC294eE0A5" },
+  { underlying: "SOL-USD", symbol: "tSOL-USDc", name: "Test SOL-USD", address: "0xc2a757a47BE0135E816baABA86955Ff95466F29F" },
 ];
 
 /** Yahoo uses BRK-B, Coinbase uses BRK.B. Compare them the same way. */
@@ -30,4 +35,11 @@ export function testStockFor(stockSymbol: string | null | undefined): TestStockI
   if (!stockSymbol) return null;
   const key = normalizeTicker(stockSymbol);
   return TEST_STOCKS.find((item) => item.underlying === key && item.address) ?? null;
+}
+
+/** The ticker key the factory uses, or null if the factory cannot make a token for it. */
+export function factoryTicker(stockSymbol: string | null | undefined): string | null {
+  if (!stockSymbol) return null;
+  const key = normalizeTicker(stockSymbol);
+  return /^[A-Z0-9.\-^=]{1,16}$/.test(key) ? key : null;
 }

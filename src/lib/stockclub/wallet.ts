@@ -12,7 +12,8 @@ import {
 } from "viem";
 import { baseSepolia } from "viem/chains";
 import { CLUB_ABI, CLUB_BYTECODE } from "./club-bytecode";
-import { TEST_STOCK_ABI } from "./test-stock-bytecode";
+import { TEST_STOCK_ABI, TEST_STOCK_FACTORY_ABI } from "./test-stock-bytecode";
+import { TEST_STOCK_FACTORY } from "./test-stocks";
 import { BASE_CHAIN_HEX, BASE_EXPLORER, BASE_NAME, BASE_RPC, BASE_USDC } from "./chain";
 
 type Provider = {
@@ -247,5 +248,17 @@ export async function claimTestShares(provider: Provider, address: Address, toke
   const hash = await clubClient(provider, address).sendTransaction({ account: address, chain: baseSepolia, to: token, data });
   const receipt = await reader().waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error("The faucet refused. Each wallet can claim once an hour.");
+  return hash;
+}
+
+/**
+ * One transaction for a stock with no test token yet: the factory creates it and gives this wallet 5 test shares.
+ */
+export async function claimNewStock(provider: Provider, address: Address, underlying: string): Promise<Hex> {
+  if (!TEST_STOCK_FACTORY) throw new Error("Test tokens are not set up yet.");
+  const data = encodeFunctionData({ abi: TEST_STOCK_FACTORY_ABI, functionName: "claim", args: [underlying] });
+  const hash = await clubClient(provider, address).sendTransaction({ account: address, chain: baseSepolia, to: TEST_STOCK_FACTORY as Address, data });
+  const receipt = await reader().waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new Error("The claim failed. Each wallet can claim once an hour.");
   return hash;
 }
