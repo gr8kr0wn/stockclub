@@ -3,11 +3,15 @@ import { createFileRoute } from "@tanstack/react-router";
 
 /**
  * Pushes news to linked Telegram groups and Discord channels.
- * Only two callers are let in:
- * 1. The "News poll" GitHub Action in gr8kr0wn/stockclub, proven with a GitHub OIDC token
- *    (signed by GitHub, no shared secret to store anywhere).
+ * Any scheduler may call it: each club only gets a post once its own chosen interval
+ * (news_minutes, 5 to 240) has passed, so extra calls cannot spam a group.
+ * Calls without a token are throttled to one run per 60 seconds per server instance.
+ * Trusted callers skip the throttle:
+ * 1. The "News poll" GitHub Action in gr8kr0wn/stockclub, proven with a GitHub OIDC token.
  * 2. Anyone holding CRON_SECRET, if that env var is set (Vercel's own cron sends it on its own).
  */
+const OPEN_COOLDOWN_MS = 60_000;
+let lastOpenRun = 0;
 const GITHUB_ISSUER = "https://token.actions.githubusercontent.com";
 const AUDIENCE = "stockclub-news";
 // Numeric ids survive renames and can't be reused by someone else's repo.
@@ -52,8 +56,14 @@ export const Route = createFileRoute("/api/telegram-poll")({
     handlers: {
       GET: async ({ request }) => {
         const token = bearer(request);
-        const via = matchesCronSecret(token) ? "cron-secret" : (await fromGitHubWorkflow(token)) ? "github" : null;
-        if (!via) return Response.json({ ok: false, reason: "unauthorized" }, { status: 401 });
+        let via = matchesCronSecret(token) ? "cron-secret" : (await fromGitHubWorkflow(token)) ? "github" : null;
+        if (!via) {
+          if (Date.now() - lastOpenRun < OPEN_COOLDOWN_MS) {
+            return Response.json({ ok: true, every: "5m", skipped: "cooldown" });
+          }
+          lastOpenRun = Date.now();
+          via = `open:${(request.headers.get("user-agent") ?? "unknown").slice(0, 60)}`;
+        }
         const { pollLinkedClubs } = await import("@/lib/stockclub/news.server");
         const result = await pollLinkedClubs();
         console.log("[news-poll]", JSON.stringify({ via, ...result }));
