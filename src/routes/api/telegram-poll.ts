@@ -3,27 +3,60 @@ import { createFileRoute } from "@tanstack/react-router";
 
 /**
  * Pushes news to linked Telegram groups and Discord channels.
- * Called every 5 minutes by .github/workflows/news-poll.yml and once a day by the Vercel cron.
- * When CRON_SECRET is set, callers must send `Authorization: Bearer <CRON_SECRET>`
- * (Vercel's cron sends it on its own).
+ * Only two callers are let in:
+ * 1. The "News poll" GitHub Action in gr8kr0wn/stockclub, proven with a GitHub OIDC token
+ *    (signed by GitHub, no shared secret to store anywhere).
+ * 2. Anyone holding CRON_SECRET, if that env var is set (Vercel's own cron sends it on its own).
  */
-function allowed(request: Request): boolean {
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!secret) return true;
+const GITHUB_ISSUER = "https://token.actions.githubusercontent.com";
+const AUDIENCE = "stockclub-news";
+// Numeric ids survive renames and can't be reused by someone else's repo.
+const REPOSITORY_ID = "1458554376";
+const OWNER_ID = "265066036";
+const WORKFLOW_PATH = "gr8kr0wn/stockclub/.github/workflows/news-poll.yml@refs/heads/main";
+
+let jwks: ReturnType<typeof import("jose").createRemoteJWKSet> | null = null;
+
+function bearer(request: Request): string {
   const header = request.headers.get("authorization") ?? "";
-  const given = header.replace(/^Bearer\s+/i, "").trim();
+  return header.replace(/^Bearer\s+/i, "").trim();
+}
+
+function matchesCronSecret(given: string): boolean {
+  const secret = process.env.CRON_SECRET?.trim();
+  if (!secret || !given) return false;
   const a = Buffer.from(given);
   const b = Buffer.from(secret);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+async function fromGitHubWorkflow(token: string): Promise<boolean> {
+  if (token.split(".").length !== 3) return false;
+  try {
+    const { createRemoteJWKSet, jwtVerify } = await import("jose");
+    jwks ??= createRemoteJWKSet(new URL(`${GITHUB_ISSUER}/.well-known/jwks`));
+    const { payload } = await jwtVerify(token, jwks, { issuer: GITHUB_ISSUER, audience: AUDIENCE });
+    return (
+      String(payload.repository_id) === REPOSITORY_ID &&
+      String(payload.repository_owner_id) === OWNER_ID &&
+      payload.ref === "refs/heads/main" &&
+      payload.workflow_ref === WORKFLOW_PATH
+    );
+  } catch {
+    return false;
+  }
 }
 
 export const Route = createFileRoute("/api/telegram-poll")({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        if (!allowed(request)) return Response.json({ ok: false, reason: "unauthorized" }, { status: 401 });
+        const token = bearer(request);
+        const via = matchesCronSecret(token) ? "cron-secret" : (await fromGitHubWorkflow(token)) ? "github" : null;
+        if (!via) return Response.json({ ok: false, reason: "unauthorized" }, { status: 401 });
         const { pollLinkedClubs } = await import("@/lib/stockclub/news.server");
         const result = await pollLinkedClubs();
+        console.log("[news-poll]", JSON.stringify({ via, ...result }));
         return Response.json({ ok: true, every: "5m", ...result });
       },
     },

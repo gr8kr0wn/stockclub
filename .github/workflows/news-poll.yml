@@ -1,11 +1,16 @@
 name: News poll
 
-# Pushes stock news to linked Telegram groups and Discord channels.
+# Pushes stock news to linked Telegram groups and Discord channels every 5 minutes.
+# The site checks a GitHub-signed identity token (OIDC), so no secret is stored anywhere.
 # GitHub runs schedules on a best-effort basis, so a run can be a few minutes late.
 on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
 
 concurrency:
   group: news-poll
@@ -18,11 +23,13 @@ jobs:
     steps:
       - name: Call the news job
         env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
           SITE_URL: ${{ vars.SITE_URL || 'https://stockclub-eta.vercel.app' }}
         run: |
+          token=$(curl -sS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=stockclub-news" | jq -r .value)
+          echo "::add-mask::${token}"
           status=$(curl -sS -o response.json -w "%{http_code}" --max-time 120 \
-            -H "Authorization: Bearer ${CRON_SECRET}" "${SITE_URL}/api/telegram-poll")
+            -H "Authorization: Bearer ${token}" "${SITE_URL}/api/telegram-poll")
           cat response.json
           echo
           test "$status" = "200"
