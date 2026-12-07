@@ -16,6 +16,10 @@ export type TokenizedStock = {
   contract: string;
   nav: number | null;
   updated: string | null;
+  /** True when there is no NAV or it has not moved in 72 hours. */
+  stale: boolean;
+  /** Shares per token (1 = one share). Coinbase raises it for dividends and splits. */
+  multiplier: number | null;
 };
 
 export type MarketSnapshot = {
@@ -96,4 +100,9 @@ export function useMarket(): MarketSnapshot {
     };
   }, []);
   return snapshot;
+}
+
+export function findToken(tokens: TokenizedStock[], ticker: string, symbol?: string | null): TokenizedStock | null {
+  const want = symbol ? symbol.toUpperCase().replace(/\./g, "-") : null;
+  return tokens.find((item) => (want ? item.ticker === want : false)) ?? tokens.find((item) => item.ticker === ticker) ?? null;
 }

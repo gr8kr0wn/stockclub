@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight, Gift, Play, Trophy } from "lucide-react";
 import { useState } from "react";
 import { ClubCard, Empty, Mark } from "@/components/bits";
-import { MarketTape } from "@/components/market-bits";
+import { MarketTape, NavBoard } from "@/components/market-bits";
 import {
   allClubs,
   compact,
@@ -91,6 +91,8 @@ export function HomeView() {
       </section>
 
       <MarketTape />
+
+      <NavBoard />
 
       <section className="split-board">
         <div>

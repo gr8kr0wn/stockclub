@@ -12,6 +12,7 @@ import {
 } from "viem";
 import { baseSepolia } from "viem/chains";
 import { CLUB_ABI, CLUB_BYTECODE } from "./club-bytecode";
+import { TEST_STOCK_ABI } from "./test-stock-bytecode";
 import { BASE_CHAIN_HEX, BASE_EXPLORER, BASE_NAME, BASE_RPC, BASE_USDC } from "./chain";
 
 type Provider = {
@@ -238,4 +239,13 @@ export async function executeSpend(
 ): Promise<Hex> {
   const id = keccak256(toBytes(ticker));
   return clubCall(provider, address, registry, "execute", [id, BigInt(chainId)]);
+}
+
+/** Take 5 free test shares from a TestStock faucet on Base Sepolia. Waits for the block. */
+export async function claimTestShares(provider: Provider, address: Address, token: Address): Promise<Hex> {
+  const data = encodeFunctionData({ abi: TEST_STOCK_ABI, functionName: "faucet", args: [] });
+  const hash = await clubClient(provider, address).sendTransaction({ account: address, chain: baseSepolia, to: token, data });
+  const receipt = await reader().waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new Error("The faucet refused. Each wallet can claim once an hour.");
+  return hash;
 }

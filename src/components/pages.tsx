@@ -15,6 +15,7 @@ import {
 } from "@/lib/stockclub/model";
 import { searchStocks, type StockHit } from "@/lib/stockclub/market";
 import { useStock } from "@/lib/stockclub/store";
+import { shares, usd, useHoldings } from "@/lib/stockclub/holdings";
 
 export function ExploreView() {
   const extras = useStock((s) => s.extras);
@@ -393,7 +394,7 @@ export function TreasuryView() {
                   <strong>{club.name}</strong>
                   <span className="muted">
                     USDC {money(treasury.usdc)} · Stock {money(treasury.stock)}
-                    <TokenNote ticker={club.ticker} />
+                    <TokenNote ticker={club.ticker} symbol={club.stockSymbol} />
                   </span>
                 </div>
                 <b>{money(treasury.total)}</b>
@@ -453,17 +454,58 @@ export function LeaderboardView() {
   const extras = useStock((s) => s.extras);
   const bumps = useStock((s) => s.bumps);
   const usdcAdd = useStock((s) => s.usdcAdd);
+  const [mode, setMode] = useState<"score" | "holdings">("score");
+  const { holdings } = useHoldings();
   const ranked = useMemo(
     () => [...allClubs(extras)].sort((a, b) => scoreOf(b, bumps, usdcAdd) - scoreOf(a, bumps, usdcAdd)),
     [bumps, extras, usdcAdd],
   );
+  const byHoldings = useMemo(() => {
+    const clubs = allClubs(extras);
+    return [...holdings.clubs]
+      .filter((row) => row.totalShares > 0)
+      .sort((a, b) => (b.value ?? 0) - (a.value ?? 0))
+      .map((row) => ({ row, club: clubs.find((club) => club.ticker === row.ticker) ?? null }));
+  }, [extras, holdings.clubs]);
   return (
     <div className="page">
       <header className="page-intro">
         <h1>Leaderboard</h1>
-        <p>Score mixes member growth, contributions, challenges, and treasury activity. Not raw transactions.</p>
+        <p>
+          {mode === "score"
+            ? "Score mixes member growth, contributions, challenges, and treasury activity. Not raw transactions."
+            : "Test shares members hold in their own wallets on Base Sepolia, valued at the live price. Testnet only, no real value."}
+        </p>
       </header>
-      {ranked.length === 0 ? (
+      <div className="seg board-toggle">
+        <button type="button" className={mode === "score" ? "is-active" : undefined} onClick={() => setMode("score")}>
+          By score
+        </button>
+        <button type="button" className={mode === "holdings" ? "is-active" : undefined} onClick={() => setMode("holdings")}>
+          By holdings
+        </button>
+      </div>
+      {mode === "holdings" ? (
+        byHoldings.length === 0 ? (
+          <Empty title="No test holdings yet" body="Open a club paired with a stock, go to Holdings, and claim test shares." />
+        ) : (
+          <ol className="board panel">
+            {byHoldings.map(({ row, club }, index) => (
+              <li key={row.ticker}>
+                <span className="rank-n">#{index + 1}</span>
+                <Mark ticker={row.ticker} />
+                <Link to="/club/$ticker" params={{ ticker: row.ticker.toLowerCase() }}>
+                  <strong>{club?.name ?? row.ticker}</strong>
+                  <small>
+                    {shares(row.totalShares)} {row.token.symbol} · {row.holders.length} holders
+                  </small>
+                </Link>
+                <b>{usd(row.value)}</b>
+              </li>
+            ))}
+          </ol>
+        )
+      ) : ranked.length === 0 ? (
         <Empty title="No clubs on the board" body="Create one and it will rank from real activity." />
       ) : (
         <ol className="board panel">

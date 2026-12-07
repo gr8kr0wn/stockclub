@@ -7,11 +7,13 @@ const TAPE = [
   { symbol: "TSLA", yahoo: "TSLA", index: false },
 ] as const;
 
-const TOKEN_TICKER: Record<string, string> = {
-  NVDAc: "NVDA",
-  TSLAc: "TSLA",
-  AAPLc: "AAPL",
-};
+/** A NAV older than this is shown as stale. Coinbase feeds hold their last value off-hours. */
+const NAV_STALE_MS = 72 * 60 * 60 * 1000;
+
+/** Coinbase symbols end in a lowercase "c" (NVDAc, BRK.Bc). Yahoo writes BRK.B as BRK-B. */
+function underlyingOf(symbol: string): string {
+  return symbol.replace(/c$/, "").toUpperCase().replace(/\./g, "-");
+}
 
 let cache: { at: number; data: MarketSnapshot } | null = null;
 
@@ -60,8 +62,9 @@ async function yahooQuote(symbol: string, yahoo: string, index: boolean): Promis
 
 async function tokenizedStocks(): Promise<TokenizedStock[]> {
   const found: TokenizedStock[] = [];
+  const seen = new Set<string>();
   let page: string | undefined;
-  for (let i = 0; i < 8 && found.length < 3; i += 1) {
+  for (let i = 0; i < 10; i += 1) {
     const url = new URL("https://api.coinbase.com/v1/tokenized-stocks");
     url.searchParams.set("limit", "100");
     if (page) url.searchParams.set("page_token", page);
@@ -76,26 +79,64 @@ async function tokenizedStocks(): Promise<TokenizedStock[]> {
         symbol?: string;
         name?: string;
         contract_address?: string;
-        nav_price?: number;
+        multiplier?: string | number;
+        nav_price?: number | string;
         nav_price_updated_at?: string;
       }>;
     };
     for (const token of data.tokens ?? []) {
-      const ticker = token.symbol ? TOKEN_TICKER[token.symbol] : undefined;
-      if (!ticker || !token.symbol || !token.contract_address) continue;
+      if (!token.symbol || !token.contract_address) continue;
+      const contract = token.contract_address.toLowerCase();
+      if (seen.has(contract)) continue;
+      seen.add(contract);
+      const navRaw = typeof token.nav_price === "string" ? Number(token.nav_price) : token.nav_price;
+      const nav = typeof navRaw === "number" && Number.isFinite(navRaw) && navRaw > 0 ? navRaw : null;
+      const updated = token.nav_price_updated_at ?? null;
+      const age = updated ? Date.now() - Date.parse(updated) : Number.POSITIVE_INFINITY;
+      // The API may give a plain factor ("1.02") or a WAD-scaled integer ("1020000000000000000").
+      const rawMultiplier = Number(token.multiplier);
+      const multiplier = rawMultiplier > 1e6 ? rawMultiplier / 1e18 : rawMultiplier;
       found.push({
-        ticker,
+        ticker: underlyingOf(token.symbol),
         symbol: token.symbol,
-        name: token.name ?? ticker,
+        name: token.name ?? token.symbol,
         contract: token.contract_address,
-        nav: typeof token.nav_price === "number" ? token.nav_price : null,
-        updated: token.nav_price_updated_at ?? null,
+        nav,
+        updated,
+        stale: nav == null || !Number.isFinite(age) || age > NAV_STALE_MS,
+        multiplier: Number.isFinite(multiplier) && multiplier > 0 ? multiplier : null,
       });
     }
     page = data.next_page_token;
     if (!page) break;
   }
-  return found;
+  return found.sort((a, b) => a.ticker.localeCompare(b.ticker));
+}
+
+/** Last price for any Yahoo symbol, cached for a minute. Used to value test holdings. */
+const priceCache = new Map<string, { at: number; price: number | null }>();
+
+export async function lastPrice(symbol: string): Promise<number | null> {
+  const key = symbol.toUpperCase();
+  const hit = priceCache.get(key);
+  if (hit && Date.now() - hit.at < 60_000) return hit.price;
+  let price: number | null = null;
+  try {
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(key)}?interval=1d&range=1d`;
+    const response = await fetch(url, {
+      headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (response.ok) {
+      const json = (await response.json()) as { chart?: { result?: Array<{ meta?: { regularMarketPrice?: number } }> } };
+      const value = json.chart?.result?.[0]?.meta?.regularMarketPrice;
+      price = typeof value === "number" && value > 0 ? value : null;
+    }
+  } catch {
+    price = null;
+  }
+  priceCache.set(key, { at: Date.now(), price });
+  return price;
 }
 
 export async function loadMarket(): Promise<MarketSnapshot> {

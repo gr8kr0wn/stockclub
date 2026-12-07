@@ -28,7 +28,7 @@ export const Route = createFileRoute("/api/discord")({
         const raw = await request.text();
         const signature = request.headers.get("x-signature-ed25519") ?? "";
         const timestamp = request.headers.get("x-signature-timestamp") ?? "";
-        const { discordPublicKey, linkDiscordChannel } = await import("@/lib/stockclub/news.server");
+        const { discordPublicKey } = await import("@/lib/stockclub/news.server");
         const key = (await discordPublicKey()) ?? process.env.DISCORD_PUBLIC_KEY?.trim() ?? "";
         if (!verifyDiscord(raw, signature, timestamp, key)) return new Response("bad signature", { status: 401 });
         const interaction = JSON.parse(raw) as Interaction;

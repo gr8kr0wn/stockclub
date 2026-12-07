@@ -20,6 +20,7 @@ import { Route as LeaderboardRouteImport } from './routes/leaderboard'
 import { Route as RewardsRouteImport } from './routes/rewards'
 import { Route as TreasuryRouteImport } from './routes/treasury'
 import { Route as ApiDiscordRouteImport } from './routes/api/discord'
+import { Route as ApiHoldingsRouteImport } from './routes/api/holdings'
 import { Route as ApiMarketRouteImport } from './routes/api/market'
 import { Route as ApiNewsRouteImport } from './routes/api/news'
 import { Route as ApiSearchRouteImport } from './routes/api/search'
@@ -83,6 +84,11 @@ const ApiDiscordRoute = ApiDiscordRouteImport.update({
   path: '/api/discord',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiHoldingsRoute = ApiHoldingsRouteImport.update({
+  id: '/api/holdings',
+  path: '/api/holdings',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiMarketRoute = ApiMarketRouteImport.update({
   id: '/api/market',
   path: '/api/market',
@@ -131,6 +137,7 @@ export interface FileRoutesByFullPath {
   '/rewards': typeof RewardsRoute
   '/treasury': typeof TreasuryRoute
   '/api/discord': typeof ApiDiscordRoute
+  '/api/holdings': typeof ApiHoldingsRoute
   '/api/market': typeof ApiMarketRoute
   '/api/news': typeof ApiNewsRoute
   '/api/search': typeof ApiSearchRoute
@@ -151,6 +158,7 @@ export interface FileRoutesByTo {
   '/rewards': typeof RewardsRoute
   '/treasury': typeof TreasuryRoute
   '/api/discord': typeof ApiDiscordRoute
+  '/api/holdings': typeof ApiHoldingsRoute
   '/api/market': typeof ApiMarketRoute
   '/api/news': typeof ApiNewsRoute
   '/api/search': typeof ApiSearchRoute
@@ -172,6 +180,7 @@ export interface FileRoutesById {
   '/rewards': typeof RewardsRoute
   '/treasury': typeof TreasuryRoute
   '/api/discord': typeof ApiDiscordRoute
+  '/api/holdings': typeof ApiHoldingsRoute
   '/api/market': typeof ApiMarketRoute
   '/api/news': typeof ApiNewsRoute
   '/api/search': typeof ApiSearchRoute
@@ -194,6 +203,7 @@ export interface FileRouteTypes {
     | '/rewards'
     | '/treasury'
     | '/api/discord'
+    | '/api/holdings'
     | '/api/market'
     | '/api/news'
     | '/api/search'
@@ -214,6 +224,7 @@ export interface FileRouteTypes {
     | '/rewards'
     | '/treasury'
     | '/api/discord'
+    | '/api/holdings'
     | '/api/market'
     | '/api/news'
     | '/api/search'
@@ -234,6 +245,7 @@ export interface FileRouteTypes {
     | '/rewards'
     | '/treasury'
     | '/api/discord'
+    | '/api/holdings'
     | '/api/market'
     | '/api/news'
     | '/api/search'
@@ -255,6 +267,7 @@ export interface RootRouteChildren {
   RewardsRoute: typeof RewardsRoute
   TreasuryRoute: typeof TreasuryRoute
   ApiDiscordRoute: typeof ApiDiscordRoute
+  ApiHoldingsRoute: typeof ApiHoldingsRoute
   ApiMarketRoute: typeof ApiMarketRoute
   ApiNewsRoute: typeof ApiNewsRoute
   ApiSearchRoute: typeof ApiSearchRoute
@@ -343,6 +356,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiDiscordRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/holdings': {
+      id: '/api/holdings'
+      path: '/api/holdings'
+      fullPath: '/api/holdings'
+      preLoaderRoute: typeof ApiHoldingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/market': {
       id: '/api/market'
       path: '/api/market'
@@ -407,6 +427,7 @@ const rootRouteChildren: RootRouteChildren = {
   RewardsRoute: RewardsRoute,
   TreasuryRoute: TreasuryRoute,
   ApiDiscordRoute: ApiDiscordRoute,
+  ApiHoldingsRoute: ApiHoldingsRoute,
   ApiMarketRoute: ApiMarketRoute,
   ApiNewsRoute: ApiNewsRoute,
   ApiSearchRoute: ApiSearchRoute,

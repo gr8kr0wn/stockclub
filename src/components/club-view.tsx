@@ -13,8 +13,11 @@ import {
   type Post,
 } from "@/lib/stockclub/model";
 import { useStock } from "@/lib/stockclub/store";
+import { shares, usd, useHoldings } from "@/lib/stockclub/holdings";
+import { BASE_EXPLORER } from "@/lib/stockclub/chain";
+import { testStockFor } from "@/lib/stockclub/test-stocks";
 
-const TABS = ["Overview", "Feed", "Treasury", "Challenges", "Governance", "Members"] as const;
+const TABS = ["Overview", "Holdings", "Feed", "Treasury", "Challenges", "Governance", "Members"] as const;
 type Tab = (typeof TABS)[number];
 
 export function ClubView({ ticker }: { ticker: string }) {
@@ -248,7 +251,7 @@ export function ClubView({ ticker }: { ticker: string }) {
               <div>
                 <strong>{money(treasury.stock)}</strong>
                 <span>Allocated {club.ticker}</span>
-                <TokenNote ticker={club.ticker} />
+                <TokenNote ticker={club.ticker} symbol={club.stockSymbol} />
               </div>
               <div>
                 <strong>{money(treasury.total)}</strong>
@@ -463,6 +466,17 @@ export function ClubView({ ticker }: { ticker: string }) {
         </div>
       ) : null}
 
+      {tab === "Holdings" ? (
+        <HoldingsPanel
+          ticker={club.ticker}
+          stockSymbol={club.stockSymbol}
+          connected={Boolean(wallet)}
+          myAddress={wallet?.address ?? null}
+          member={member}
+          onConnect={openConnect}
+        />
+      ) : null}
+
       {tab === "Members" ? (
         <ul className="member-list panel">
           {roster.map((person) => (
@@ -474,6 +488,120 @@ export function ClubView({ ticker }: { ticker: string }) {
           ))}
         </ul>
       ) : null}
+    </div>
+  );
+}
+
+function HoldingsPanel({
+  ticker,
+  stockSymbol,
+  connected,
+  myAddress,
+  member,
+  onConnect,
+}: {
+  ticker: string;
+  stockSymbol: string | null;
+  connected: boolean;
+  myAddress: string | null;
+  member: boolean;
+  onConnect: () => void;
+}) {
+  const { holdings, reload } = useHoldings();
+  const faucet = useStock((s) => s.testFaucet);
+  const busy = useStock((s) => s.busy);
+  const token = testStockFor(stockSymbol);
+  const row = holdings.clubs.find((item) => item.ticker === ticker) ?? null;
+  const mine = row?.holders.find((holder) => holder.address.toLowerCase() === myAddress?.toLowerCase()) ?? null;
+
+  if (!stockSymbol) {
+    return (
+      <article className="panel">
+        <h2>Holdings</h2>
+        <p className="muted">This club is not paired with a stock, so there is nothing to hold.</p>
+      </article>
+    );
+  }
+  if (!token) {
+    return (
+      <article className="panel">
+        <h2>Holdings</h2>
+        <p className="muted">
+          No test token for {stockSymbol} on Base Sepolia yet. Test tokens exist for NVDA, AAPL, TSLA, GOOGL, META, AMZN, MSFT and COIN once they are
+          deployed.
+        </p>
+      </article>
+    );
+  }
+
+  return (
+    <div className="stack">
+      <article className="panel holdings-head">
+        <div>
+          <p className="kicker">
+            <span>Testnet only · no value</span>
+          </p>
+          <h2>
+            {token.symbol} held by members
+          </h2>
+          <p className="muted">
+            Each member holds test shares in their own wallet. The club pools nothing. Value uses{" "}
+            {row?.priceSource === "nav" ? "the Coinbase NAV" : row?.priceSource === "market" ? "the last market price" : "no price yet"} for{" "}
+            {token.underlying}.
+          </p>
+        </div>
+        <div className="holdings-stats">
+          <span>
+            <b>{row ? shares(row.totalShares) : "…"}</b> shares
+          </span>
+          <span>
+            <b>{row ? usd(row.value) : "…"}</b> make-believe value
+          </span>
+          <span>
+            <b>{row ? row.holders.length : "…"}</b> holders
+          </span>
+        </div>
+        <div className="holdings-actions">
+          {connected ? (
+            <button
+              type="button"
+              className="btn btn-lime"
+              disabled={busy}
+              onClick={() =>
+                void faucet(token.address as string).then((result) => {
+                  if (result.ok) reload();
+                })
+              }
+            >
+              Get 5 test {token.symbol}
+            </button>
+          ) : (
+            <button type="button" className="btn btn-lime" onClick={onConnect}>
+              Connect to get test shares
+            </button>
+          )}
+          <a className="btn btn-ghost" href={`${BASE_EXPLORER}/token/${token.address}`} target="_blank" rel="noreferrer">
+            Token on Basescan
+          </a>
+        </div>
+        {connected && !member ? <p className="muted">Join the club so your shares count here.</p> : null}
+        {mine ? <p className="muted">You hold {shares(mine.shares)} {token.symbol}.</p> : null}
+      </article>
+
+      {row && row.holders.length > 0 ? (
+        <ol className="board panel">
+          {row.holders.map((holder, index) => (
+            <li key={holder.address}>
+              <span className="rank-n">#{index + 1}</span>
+              <strong>{holder.address.slice(0, 6)}…{holder.address.slice(-4)}</strong>
+              <small>{shares(holder.shares)} {token.symbol}</small>
+              <b>{row.price == null ? "—" : usd(holder.shares * row.price)}</b>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <Empty title="No holders yet" body="Members who claim test shares show up here." />
+      )}
     </div>
   );
 }
