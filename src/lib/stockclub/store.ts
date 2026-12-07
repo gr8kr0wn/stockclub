@@ -2,7 +2,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Challenge, Club, Contribution, MemberRow, Membership, Post, Proposal, Split, Wallet } from "./model";
 import { CLUB_REGISTRY } from "./chain";
-import { claimShare, claimTestShares, connectAccount, deployTreasury, depositUsdc, ensureMember, executeSpend, proposeSpend, proposeSplit, signIn, voteSpend } from "./wallet";
+import { factoryTicker } from "./test-stocks";
+import { claimShare, claimTestShares, connectAccount, ensureTestToken, deployTreasury, depositUsdc, ensureMember, executeSpend, proposeSpend, proposeSplit, signIn, voteSpend } from "./wallet";
 
 export type CreateInput = {
   name: string;
@@ -58,6 +59,7 @@ type StockState = {
   join: (ticker: string) => Promise<Result>;
   mintAndJoin: (ticker: string) => Promise<Result>;
   testFaucet: (token: string) => Promise<Result>;
+  createTestToken: (stockSymbol: string) => Promise<Result>;
   createClub: (input: CreateInput) => Promise<Result>;
   contribute: (ticker: string, amount: number) => Promise<Result>;
   deploy: () => Promise<Result>;
@@ -230,6 +232,9 @@ export const useStock = create<StockState>()(
         try {
           const { provider, address } = await connectAccount(kind);
           await ensureMember(provider, address, get().registry as `0x${string}`, input.ticker, input.membership === "collectible", wallet.address, input.split, input.ops || null);
+          // Give the paired stock a test token right away. A failure here never blocks the club.
+          const underlying = factoryTicker(input.stockSymbol);
+          if (underlying) await ensureTestToken(provider, address, underlying).catch(() => null);
         } catch (error) {
           const message = error instanceof Error ? error.message : "The wallet rejected the club.";
           set({ busy: false, notice: message });
@@ -372,6 +377,23 @@ export const useStock = create<StockState>()(
         if (!ready.ok) return ready;
         set({ busy: false, notice: "This wallet is registered on the treasury." });
         return ready;
+      },
+      createTestToken: async (stockSymbol) => {
+        const kind = get().providerKind;
+        if (!get().wallet || !kind) return { ok: false, reason: "Connect a wallet first." };
+        const underlying = factoryTicker(stockSymbol);
+        if (!underlying) return { ok: false, reason: "That ticker can't get a test token." };
+        set({ busy: true });
+        try {
+          const { provider, address } = await connectAccount(kind);
+          await ensureTestToken(provider, address, underlying);
+          set({ busy: false, notice: `Test token for ${underlying} is ready. It has no value.` });
+          return { ok: true };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "The test token was not created.";
+          set({ busy: false, notice: message });
+          return { ok: false, reason: message };
+        }
       },
       testFaucet: async (token) => {
         const kind = get().providerKind;

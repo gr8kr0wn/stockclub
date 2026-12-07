@@ -1,13 +1,35 @@
-import { createPublicClient, formatUnits, http, type Address } from "viem";
+import { createPublicClient, formatUnits, http, zeroAddress, type Address } from "viem";
 import { baseSepolia } from "viem/chains";
 import { getSql } from "@/lib/db";
 import { BASE_RPC } from "./chain";
 import { lastPrice, loadMarket } from "./market.server";
-import { TEST_STOCK_ABI } from "./test-stock-bytecode";
-import { testStockFor, normalizeTicker } from "./test-stocks";
+import { TEST_STOCK_ABI, TEST_STOCK_FACTORY_ABI } from "./test-stock-bytecode";
+import { TEST_STOCK_FACTORY, factoryTicker, testStockFor } from "./test-stocks";
 import type { ClubHoldings, HoldingsSnapshot } from "./holdings";
 
 let cache: { at: number; data: HoldingsSnapshot } | null = null;
+const tokenCache = new Map<string, { address: Address; symbol: string }>();
+
+/** Finds the test token for a stock: the factory first, then the built-in list. */
+async function tokenFor(underlying: string): Promise<{ address: Address; symbol: string } | null> {
+  const hit = tokenCache.get(underlying);
+  if (hit) return hit;
+  let address: Address | null = null;
+  if (TEST_STOCK_FACTORY) {
+    const found = await client
+      .readContract({ address: TEST_STOCK_FACTORY as Address, abi: TEST_STOCK_FACTORY_ABI, functionName: "tokenFor", args: [underlying] })
+      .catch(() => zeroAddress);
+    if (found !== zeroAddress) address = found;
+  }
+  address ??= (testStockFor(underlying)?.address as Address | undefined) ?? null;
+  if (!address) return null;
+  const symbol = await client
+    .readContract({ address, abi: TEST_STOCK_ABI, functionName: "symbol" })
+    .catch(() => `t${underlying}c`);
+  const token = { address, symbol: String(symbol) };
+  tokenCache.set(underlying, token);
+  return token;
+}
 
 const client = createPublicClient({ chain: baseSepolia, transport: http(BASE_RPC), batch: { multicall: true } });
 
@@ -26,13 +48,17 @@ export async function loadHoldings(): Promise<HoldingsSnapshot> {
 
   const out: ClubHoldings[] = [];
   for (const club of clubs) {
-    const token = testStockFor(club.stock_symbol);
-    if (!token?.address) continue;
+    const underlying = factoryTicker(club.stock_symbol);
+    const token = underlying ? await tokenFor(underlying) : null;
+    if (!underlying || !token) {
+      out.push({ ticker: club.ticker, token: null, underlying, price: null, priceSource: null, holders: [], totalShares: 0, value: null });
+      continue;
+    }
     const addresses = members.filter((row) => row.ticker === club.ticker).map((row) => row.address as Address);
     const balances = await Promise.all(
       addresses.map((address) =>
         client
-          .readContract({ address: token.address as Address, abi: TEST_STOCK_ABI, functionName: "balanceOfUI", args: [address] })
+          .readContract({ address: token.address, abi: TEST_STOCK_ABI, functionName: "balanceOfUI", args: [address] })
           .catch(() => 0n),
       ),
     );
@@ -42,7 +68,6 @@ export async function loadHoldings(): Promise<HoldingsSnapshot> {
       .sort((a, b) => b.shares - a.shares);
     const totalShares = holders.reduce((sum, row) => sum + row.shares, 0);
 
-    const underlying = normalizeTicker(club.stock_symbol ?? token.underlying);
     const nav = market?.tokens.find((item) => item.ticker === underlying && item.nav != null && !item.stale);
     let price: number | null = nav?.nav ?? null;
     let priceSource: ClubHoldings["priceSource"] = nav ? "nav" : null;
@@ -52,7 +77,8 @@ export async function loadHoldings(): Promise<HoldingsSnapshot> {
     }
     out.push({
       ticker: club.ticker,
-      token: { symbol: token.symbol, address: token.address, underlying: token.underlying },
+      token: { symbol: token.symbol, address: token.address, underlying },
+      underlying,
       price,
       priceSource,
       holders,

@@ -4,7 +4,10 @@ export type Holder = { address: string; shares: number };
 
 export type ClubHoldings = {
   ticker: string;
-  token: { symbol: string; address: string; underlying: string };
+  /** Null when no test token exists for this stock yet. Anyone can create one. */
+  token: { symbol: string; address: string; underlying: string } | null;
+  /** The ticker the factory would use, or null if it cannot make one. */
+  underlying: string | null;
   /** USD per share. Coinbase NAV when fresh, otherwise the last market price. */
   price: number | null;
   priceSource: "nav" | "market" | null;

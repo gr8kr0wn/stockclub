@@ -27,11 +27,11 @@ contract TestStock {
     event Approval(address indexed owner, address indexed spender, uint256 value);
     event UIMultiplierUpdated(uint256 oldMultiplier, uint256 newMultiplier);
 
-    constructor(string memory name_, string memory symbol_, string memory underlying_) {
+    constructor(string memory name_, string memory symbol_, string memory underlying_, address owner_) {
         name = name_;
         symbol = symbol_;
         underlying = underlying_;
-        owner = msg.sender;
+        owner = owner_ == address(0) ? msg.sender : owner_;
     }
 
     function WAD_PRECISION() external pure returns (uint256) {
@@ -99,5 +99,63 @@ contract TestStock {
         balanceOf[from] = have - value;
         balanceOf[to] += value;
         emit Transfer(from, to, value);
+    }
+}
+
+/// Creates one TestStock per stock ticker, on demand. Anyone can create a missing one,
+/// so a club creator gets a test token for whatever stock they pair with.
+/// The factory owner keeps multiplier control of every token it creates.
+contract TestStockFactory {
+    address public owner;
+    mapping(bytes32 => address) public tokenOf;
+    address[] public tokens;
+
+    event Created(string underlying, address indexed token, address indexed by);
+
+    constructor() {
+        owner = msg.sender;
+    }
+
+    function count() external view returns (uint256) {
+        return tokens.length;
+    }
+
+    function tokenFor(string calldata underlying_) external view returns (address) {
+        return tokenOf[keccak256(bytes(underlying_))];
+    }
+
+    /// Owner adds tokens that were deployed before the factory existed.
+    function register(string calldata underlying_, address token) external {
+        require(msg.sender == owner, "owner");
+        require(_valid(bytes(underlying_)), "ticker");
+        bytes32 key = keccak256(bytes(underlying_));
+        require(tokenOf[key] == address(0), "exists");
+        tokenOf[key] = token;
+        tokens.push(token);
+        emit Created(underlying_, token, msg.sender);
+    }
+
+    function create(string calldata underlying_) external returns (address token) {
+        bytes memory raw = bytes(underlying_);
+        require(_valid(raw), "ticker");
+        bytes32 key = keccak256(raw);
+        require(tokenOf[key] == address(0), "exists");
+        token = address(
+            new TestStock(string.concat("Test ", underlying_), string.concat("t", underlying_, "c"), underlying_, owner)
+        );
+        tokenOf[key] = token;
+        tokens.push(token);
+        emit Created(underlying_, token, msg.sender);
+    }
+
+    /// Upper-case tickers as Yahoo writes them: A-Z, 0-9, and - . ^ =, at most 16 characters.
+    function _valid(bytes memory raw) private pure returns (bool) {
+        if (raw.length == 0 || raw.length > 16) return false;
+        for (uint256 i = 0; i < raw.length; i++) {
+            bytes1 c = raw[i];
+            bool ok = (c >= 0x41 && c <= 0x5A) || (c >= 0x30 && c <= 0x39) || c == 0x2D || c == 0x2E || c == 0x5E || c == 0x3D;
+            if (!ok) return false;
+        }
+        return true;
     }
 }

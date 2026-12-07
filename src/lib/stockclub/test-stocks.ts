@@ -3,6 +3,9 @@
  * scripts/deploy-test-stocks.mjs fills in the addresses after it deploys them.
  * `underlying` is the real ticker a club is paired with (Yahoo style, e.g. BRK-B).
  */
+/** Creates a test token for any stock on demand. scripts/deploy-test-factory.mjs sets this. */
+export const TEST_STOCK_FACTORY: string | null = "0xf56662563df7c94d9db9e7815fb11f43d8c6fd58";
+
 export type TestStockInfo = {
   underlying: string;
   symbol: string;
@@ -30,4 +33,11 @@ export function testStockFor(stockSymbol: string | null | undefined): TestStockI
   if (!stockSymbol) return null;
   const key = normalizeTicker(stockSymbol);
   return TEST_STOCKS.find((item) => item.underlying === key && item.address) ?? null;
+}
+
+/** The ticker key the factory uses, or null if the factory cannot make a token for it. */
+export function factoryTicker(stockSymbol: string | null | undefined): string | null {
+  if (!stockSymbol) return null;
+  const key = normalizeTicker(stockSymbol);
+  return /^[A-Z0-9.\-^=]{1,16}$/.test(key) ? key : null;
 }

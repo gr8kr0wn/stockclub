@@ -9,7 +9,8 @@ Stock clubs on Base Sepolia (testnet). Create a ticker, join it, post, run chall
 - Connect a browser wallet on Base Sepolia and sign in. Nothing moves without a transaction you approve.
 - Create a club paired with a stock and open it at `/club/yourticker`.
 - Post, run challenges, and check the leaderboard.
-- On a club paired with NVDA, AAPL, TSLA, GOOGL, META, AMZN, MSFT or COIN, open **Holdings** and claim 5 free test shares (once an hour). They sit in your own wallet. The club pools nothing.
+- Open **Holdings** on any club paired with a stock and claim 5 free test shares (once an hour). They sit in your own wallet. The club pools nothing.
+- Creating a club paired with a stock also creates that stock's test token from your wallet, if it doesn't exist yet. Older clubs get a **Create test token** button instead.
 
 ## Test stock tokens
 
@@ -18,6 +19,7 @@ Stock clubs on Base Sepolia (testnet). Create a ticker, join it, post, run chall
 ```
 npm run compile:stock     # after editing the contract
 npm run deploy:stocks     # deploys any token in src/lib/stockclub/test-stocks.ts without an address
+npm run deploy:factory    # deploys TestStockFactory once and registers the tokens above
 ```
 
 The deploy uses the same `.deploy/devnet.json` key file as `scripts/deploy-sepolia.mjs` and needs Base Sepolia ETH. It writes the addresses back into `test-stocks.ts`. Commit that file, then redeploy the site.

@@ -12,7 +12,8 @@ import {
 } from "viem";
 import { baseSepolia } from "viem/chains";
 import { CLUB_ABI, CLUB_BYTECODE } from "./club-bytecode";
-import { TEST_STOCK_ABI } from "./test-stock-bytecode";
+import { TEST_STOCK_ABI, TEST_STOCK_FACTORY_ABI } from "./test-stock-bytecode";
+import { TEST_STOCK_FACTORY } from "./test-stocks";
 import { BASE_CHAIN_HEX, BASE_EXPLORER, BASE_NAME, BASE_RPC, BASE_USDC } from "./chain";
 
 type Provider = {
@@ -248,4 +249,20 @@ export async function claimTestShares(provider: Provider, address: Address, toke
   const receipt = await reader().waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error("The faucet refused. Each wallet can claim once an hour.");
   return hash;
+}
+
+/**
+ * Makes sure a test token exists for this stock, creating it from the user's wallet if not.
+ * Returns the token address, or null when there is no factory.
+ */
+export async function ensureTestToken(provider: Provider, address: Address, underlying: string): Promise<Address | null> {
+  if (!TEST_STOCK_FACTORY) return null;
+  const factory = TEST_STOCK_FACTORY as Address;
+  const existing = await reader().readContract({ address: factory, abi: TEST_STOCK_FACTORY_ABI, functionName: "tokenFor", args: [underlying] });
+  if (existing !== zeroAddress) return existing;
+  const data = encodeFunctionData({ abi: TEST_STOCK_FACTORY_ABI, functionName: "create", args: [underlying] });
+  const hash = await clubClient(provider, address).sendTransaction({ account: address, chain: baseSepolia, to: factory, data });
+  const receipt = await reader().waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new Error("Base Sepolia did not create the test token.");
+  return reader().readContract({ address: factory, abi: TEST_STOCK_FACTORY_ABI, functionName: "tokenFor", args: [underlying] });
 }

@@ -15,7 +15,7 @@ import {
 import { useStock } from "@/lib/stockclub/store";
 import { shares, usd, useHoldings } from "@/lib/stockclub/holdings";
 import { BASE_EXPLORER } from "@/lib/stockclub/chain";
-import { testStockFor } from "@/lib/stockclub/test-stocks";
+import { factoryTicker } from "@/lib/stockclub/test-stocks";
 
 const TABS = ["Overview", "Holdings", "Feed", "Treasury", "Challenges", "Governance", "Members"] as const;
 type Tab = (typeof TABS)[number];
@@ -509,9 +509,11 @@ function HoldingsPanel({
 }) {
   const { holdings, reload } = useHoldings();
   const faucet = useStock((s) => s.testFaucet);
+  const createToken = useStock((s) => s.createTestToken);
   const busy = useStock((s) => s.busy);
-  const token = testStockFor(stockSymbol);
   const row = holdings.clubs.find((item) => item.ticker === ticker) ?? null;
+  const token = row?.token ?? null;
+  const underlying = row?.underlying ?? factoryTicker(stockSymbol);
   const mine = row?.holders.find((holder) => holder.address.toLowerCase() === myAddress?.toLowerCase()) ?? null;
 
   if (!stockSymbol) {
@@ -522,14 +524,50 @@ function HoldingsPanel({
       </article>
     );
   }
-  if (!token) {
+  if (!holdings.at) {
     return (
       <article className="panel">
         <h2>Holdings</h2>
-        <p className="muted">
-          No test token for {stockSymbol} on Base Sepolia yet. Test tokens exist for NVDA, AAPL, TSLA, GOOGL, META, AMZN, MSFT and COIN once they are
-          deployed.
+        <p className="muted">Reading Base Sepolia…</p>
+      </article>
+    );
+  }
+  if (!token) {
+    return (
+      <article className="panel holdings-head">
+        <p className="kicker">
+          <span>Testnet only · no value</span>
         </p>
+        <h2>No test token for {stockSymbol} yet</h2>
+        {underlying ? (
+          <>
+            <p className="muted">
+              Anyone can create it with one Base Sepolia transaction. After that, members can claim free test shares here.
+            </p>
+            <div className="holdings-actions">
+              {connected ? (
+                <button
+                  type="button"
+                  className="btn btn-lime"
+                  disabled={busy}
+                  onClick={() =>
+                    void createToken(stockSymbol).then((result) => {
+                      if (result.ok) reload();
+                    })
+                  }
+                >
+                  Create test t{underlying}c
+                </button>
+              ) : (
+                <button type="button" className="btn btn-lime" onClick={onConnect}>
+                  Connect to create it
+                </button>
+              )}
+            </div>
+          </>
+        ) : (
+          <p className="muted">{stockSymbol} can't get a test token: the ticker is too long or uses unusual characters.</p>
+        )}
       </article>
     );
   }
@@ -541,9 +579,7 @@ function HoldingsPanel({
           <p className="kicker">
             <span>Testnet only · no value</span>
           </p>
-          <h2>
-            {token.symbol} held by members
-          </h2>
+          <h2>{token.symbol} held by members</h2>
           <p className="muted">
             Each member holds test shares in their own wallet. The club pools nothing. Value uses{" "}
             {row?.priceSource === "nav" ? "the Coinbase NAV" : row?.priceSource === "market" ? "the last market price" : "no price yet"} for{" "}
@@ -568,7 +604,7 @@ function HoldingsPanel({
               className="btn btn-lime"
               disabled={busy}
               onClick={() =>
-                void faucet(token.address as string).then((result) => {
+                void faucet(token.address).then((result) => {
                   if (result.ok) reload();
                 })
               }

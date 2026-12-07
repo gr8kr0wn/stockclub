@@ -497,7 +497,7 @@ export function LeaderboardView() {
                 <Link to="/club/$ticker" params={{ ticker: row.ticker.toLowerCase() }}>
                   <strong>{club?.name ?? row.ticker}</strong>
                   <small>
-                    {shares(row.totalShares)} {row.token.symbol} · {row.holders.length} holders
+                    {shares(row.totalShares)} {row.token?.symbol ?? ""} · {row.holders.length} holders
                   </small>
                 </Link>
                 <b>{usd(row.value)}</b>
