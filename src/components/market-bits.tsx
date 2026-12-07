@@ -1,5 +1,5 @@
 import { shortAddr, allClubs, tickerFromSymbol } from "@/lib/stockclub/model";
-import { useMarket, type TokenizedStock } from "@/lib/stockclub/market";
+import { findToken, useMarket, type TokenizedStock } from "@/lib/stockclub/market";
 import { useStock } from "@/lib/stockclub/store";
 import { Sparkline } from "@/components/bits";
 
@@ -12,8 +12,10 @@ const PAIR: Record<string, { symbol: string; name: string }> = {
 
 function navLabel(token: TokenizedStock): string {
   if (token.nav == null) return "NAV unavailable";
-  return `NAV ${token.nav.toLocaleString("en-US", { style: "currency", currency: "USD" })}`;
+  const value = `NAV ${token.nav.toLocaleString("en-US", { style: "currency", currency: "USD" })}`;
+  return token.stale ? `${value} (stale)` : value;
 }
+
 
 export function MarketTape() {
   const market = useMarket();
@@ -55,18 +57,57 @@ export function MarketTape() {
   );
 }
 
-export function TokenNote({ ticker }: { ticker: string }) {
+export function TokenNote({ ticker, symbol }: { ticker: string; symbol?: string | null }) {
   const market = useMarket();
   if (!market.tokensLive) return null;
-  const token = market.tokens.find((item) => item.ticker === ticker);
+  const token = findToken(market.tokens, ticker, symbol);
   if (!token) return <small className="token-ref">No Coinbase token on Base</small>;
   return (
     <small className="token-ref">
       {token.symbol} {navLabel(token)}
+      {token.multiplier && Math.abs(token.multiplier - 1) > 1e-9 ? ` · ${token.multiplier.toFixed(4)} shares per token` : ""}
       {" · "}
       <a href={`https://basescan.org/token/${token.contract}`} target="_blank" rel="noreferrer">
         {shortAddr(token.contract)}
       </a>
     </small>
+  );
+}
+
+/** Coinbase stocks on Base that have a fresh NAV. Clicking opens the club or starts one. */
+export function NavBoard() {
+  const market = useMarket();
+  const extras = useStock((s) => s.extras);
+  if (!market.tokensLive) return null;
+  const clubs = allClubs(extras);
+  const priced = market.tokens.filter((token) => token.nav != null && !token.stale);
+  if (priced.length === 0) return null;
+  return (
+    <section className="nav-board" aria-label="Coinbase stocks on Base">
+      <header className="section-head">
+        <h2>Stocks on Base</h2>
+        <small>
+          {priced.length} of {market.tokens.length} Coinbase tokens with a fresh NAV. Prices only, nothing is bought here.
+        </small>
+      </header>
+      <div className="nav-grid">
+        {priced.slice(0, 12).map((token) => {
+          const existing = clubs.find(
+            (club) =>
+              club.stockSymbol?.toUpperCase().replace(/\./g, "-") === token.ticker || club.ticker === tickerFromSymbol(token.ticker),
+          );
+          const href = existing
+            ? `/club/${existing.ticker.toLowerCase()}`
+            : `/create?symbol=${encodeURIComponent(token.ticker)}&name=${encodeURIComponent(token.name)}&type=Stock`;
+          return (
+            <a key={token.contract} className="nav-cell" href={href}>
+              <strong>{token.symbol}</strong>
+              <span>{token.nav?.toLocaleString("en-US", { style: "currency", currency: "USD" })}</span>
+              <small>{existing ? `${existing.ticker} club` : "Start a club"}</small>
+            </a>
+          );
+        })}
+      </div>
+    </section>
   );
 }

@@ -2,14 +2,26 @@
 
 Your community. Your ticker. Your treasury.
 
-Stock clubs on Base. The board starts empty. Create a ticker, join it, post, and keep a simulated treasury. Live quotes come from Yahoo Finance. Coinbase tokenized-stock NAV is shown when a club matches NVDA, TSLA, or AAPL. No contracts are deployed. A vote records intent and does not place a trade.
+Stock clubs on Base Sepolia (testnet). Create a ticker, join it, post, run challenges, and keep a club treasury in test USDC. Live quotes come from Yahoo Finance. Coinbase tokenized-stock NAV is shown for every Coinbase stock token on Base. Nothing here uses real money.
 
 ## Try it
 
-- Connect a demo Base wallet. Nothing is signed and no funds move.
-- Create a club and open it at `/club/yourticker`.
-- Post, contribute simulated USDC, and check the leaderboard.
+- Connect a browser wallet on Base Sepolia and sign in. Nothing moves without a transaction you approve.
+- Create a club paired with a stock and open it at `/club/yourticker`.
+- Post, run challenges, and check the leaderboard.
+- On a club paired with NVDA, AAPL, TSLA, GOOGL, META, AMZN, MSFT or COIN, open **Holdings** and claim 5 free test shares (once an hour). They sit in your own wallet. The club pools nothing.
+
+## Test stock tokens
+
+`contracts/TestStock.sol` is a test-only ERC-20 that copies the part of Coinbase B20 stocks apps must handle: a WAD multiplier that turns raw balances into shares, so dividends and splits change share counts without changing balances. It has a public faucet and no value.
+
+```
+npm run compile:stock     # after editing the contract
+npm run deploy:stocks     # deploys any token in src/lib/stockclub/test-stocks.ts without an address
+```
+
+The deploy uses the same `.deploy/devnet.json` key file as `scripts/deploy-sepolia.mjs` and needs Base Sepolia ETH. It writes the addresses back into `test-stocks.ts`. Commit that file, then redeploy the site.
 
 ## Stack
 
-Vite app. Wallet, clubs, and treasury stay in the browser for this phase.
+TanStack Start on Vercel with Postgres. Clubs, posts and votes are stored server-side; treasury moves happen in the StockClub contract on Base Sepolia. `/api/holdings` reads each member's test-stock balance from Base Sepolia and values it at the Coinbase NAV or the last market price.

@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Challenge, Club, Contribution, MemberRow, Membership, Post, Proposal, Split, Wallet } from "./model";
 import { CLUB_REGISTRY } from "./chain";
-import { claimShare, connectAccount, deployTreasury, depositUsdc, ensureMember, executeSpend, proposeSpend, proposeSplit, signIn, voteSpend } from "./wallet";
+import { claimShare, claimTestShares, connectAccount, deployTreasury, depositUsdc, ensureMember, executeSpend, proposeSpend, proposeSplit, signIn, voteSpend } from "./wallet";
 
 export type CreateInput = {
   name: string;
@@ -57,6 +57,7 @@ type StockState = {
   disconnect: () => Promise<void>;
   join: (ticker: string) => Promise<Result>;
   mintAndJoin: (ticker: string) => Promise<Result>;
+  testFaucet: (token: string) => Promise<Result>;
   createClub: (input: CreateInput) => Promise<Result>;
   contribute: (ticker: string, amount: number) => Promise<Result>;
   deploy: () => Promise<Result>;
@@ -371,6 +372,22 @@ export const useStock = create<StockState>()(
         if (!ready.ok) return ready;
         set({ busy: false, notice: "This wallet is registered on the treasury." });
         return ready;
+      },
+      testFaucet: async (token) => {
+        const kind = get().providerKind;
+        if (!get().wallet || !kind) return { ok: false, reason: "Connect a wallet first." };
+        set({ busy: true });
+        try {
+          const { provider, address } = await connectAccount(kind);
+          await claimTestShares(provider, address, token as `0x${string}`);
+          set({ busy: false, notice: "5 test shares landed in your wallet. They have no value." });
+          return { ok: true };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "The faucet did not send.";
+          const reason = /wait/i.test(message) ? "One claim per hour per wallet. Try again later." : message;
+          set({ busy: false, notice: reason });
+          return { ok: false, reason };
+        }
       },
       claimShare: async (ticker) => {
         const kind = get().providerKind;
