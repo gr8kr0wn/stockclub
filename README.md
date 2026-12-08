@@ -125,11 +125,33 @@ Deploy scripts read `.deploy/devnet.json` (`{ "privateKey": "0x..." }`, git-igno
 
 ---
 
-## Before mainnet
+## The future: StockClub on mainnet
 
-This is a testnet build. Before real money touches it:
+Today the test tokens stand in for real stocks. The plan is for clubs on Base mainnet to hold **real tokenized stocks**: Coinbase's B20 stock tokens (NVDAc, AAPLc, TSLAc, METAc and many more), which are backed 1:1 by real shares and trade 24/7 on Base DEXs such as Aerodrome and Uniswap. Everything below is planned, not built, and depends on the legal review at the end.
 
-- **Voting:** free joins plus one-wallet-one-vote lets someone with many wallets vote a treasury to themselves. Weight votes by deposits, count members when a vote opens rather than at payout, or charge for membership.
-- **Payout gas:** splits loop over every member in one transaction, which will run out of gas for large clubs.
-- **Server checks:** deposit and vote records should also confirm the club id and the yes/no choice on-chain.
-- **Legal:** pooling people's money to buy stocks can count as running an investment fund (for example under Nigeria's ISA 2025). Coinbase's tokenized stocks are not offered to US persons or other restricted jurisdictions. Get legal advice first.
+### Where it's going
+
+1. **Clubs buy real stock by vote.** A new proposal type: "buy $X of NVDAc". When members pass it, the club contract swaps its USDC for the stock token on a Base DEX, with a minimum price checked against the Chainlink feed, and refuses to trade on a stale price when markets are closed.
+2. **Member share tokens.** Each deposit mints the member a club share token sized to what they put in. Votes are weighted by those shares instead of one wallet one vote, and members can redeem their slice of the club's stock and USDC.
+3. **Real treasury value.** The treasury shows actual on-chain stock balances times the live NAV, with the multiplier applied so share counts are always right.
+4. **Dividends that grow on their own.** Coinbase pays dividends by raising each token's multiplier, so a club's share count grows with no cash to hand out. Clubs will show it: "your club's NVDA grew from dividends".
+5. **Leaderboard by real returns.** Clubs ranked by how their actual portfolios perform, not just by activity.
+6. **Everything else stays.** Posts, challenges, news bots and per-club settings carry over unchanged.
+
+### How we get there
+
+| Phase | What happens |
+|---|---|
+| **1. Testnet (now)** | Test stock tokens with the same multiplier behaviour as Coinbase's, live NAV and prices, member holdings, news bots. |
+| **2. Fix the contract** | New club contract with share-weighted votes, members counted when a vote opens, payouts members claim themselves (no gas-heavy loops), plus the server checks below. Then an independent audit. |
+| **3. Mainnet beta** | Small deposit caps, an allowlist of eligible users, a short list of stocks, and a kill switch. |
+| **4. Open mainnet** | Raise caps and add more stocks once the beta has run cleanly and legal sign-off is in place. |
+
+### Must be done before real money
+
+- **Voting fix:** today free joins plus one-wallet-one-vote lets someone with many wallets vote a treasury to themselves.
+- **Payout gas:** splits loop over every member in one transaction and will fail for large clubs.
+- **Server checks:** deposit and vote records must confirm the club id and the yes/no choice on-chain.
+- **Token transfer rules:** B20 tokens can block addresses. Check `isAuthorized` for the club contract before it holds any stock.
+- **Eligibility:** Coinbase's tokenized stocks are offered under Regulation S and are not available to US persons or other restricted jurisdictions. Check each token's prospectus for the full list, and block those users.
+- **Legal review:** a pool that buys stocks for its members can count as a collective investment scheme. In Nigeria, the ISA 2025 treats digital assets and investment contracts as securities, and running an unregistered scheme carries penalties. Get a capital-markets lawyer's opinion, and SEC registration if needed, before launch.
