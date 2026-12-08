@@ -2,28 +2,134 @@
 
 Your community. Your ticker. Your treasury.
 
-Stock clubs on Base Sepolia (testnet). Create a ticker, join it, post, run challenges, and keep a club treasury in test USDC. Live quotes come from Yahoo Finance. Coinbase tokenized-stock NAV is shown for every Coinbase stock token on Base. Nothing here uses real money.
+StockClub gives every stock a club. Create a club for any ticker, rally people around it, post research, run challenges, keep a shared treasury in test USDC, and get live news pushed to your Telegram or Discord.
 
-## Try it
+**Live:** https://stockclub-eta.vercel.app
 
-- Connect a browser wallet on Base Sepolia and sign in. Nothing moves without a transaction you approve.
-- Create a club paired with a stock and open it at `/club/yourticker`.
-- Post, run challenges, and check the leaderboard.
-- Open **Holdings** on any club paired with a stock and claim 5 free test shares (once an hour). They sit in your own wallet. The club pools nothing.
-- Every stock has a test token waiting. If nobody has claimed one for that stock yet, the first claim creates it and sends the shares in the same transaction.
+> **Testnet only.** Everything runs on Base Sepolia. Test USDC and test stock shares have no value, and nothing here uses real money.
 
-## Test stock tokens
+---
 
-`contracts/TestStock.sol` is a test-only ERC-20 that copies the part of Coinbase B20 stocks apps must handle: a WAD multiplier that turns raw balances into shares, so dividends and splits change share counts without changing balances. It has a public faucet and no value.
+## What you can do
 
-```
-npm run compile:stock     # after editing the contract
-npm run deploy:stocks     # deploys any token in src/lib/stockclub/test-stocks.ts without an address
-npm run deploy:factory    # deploys TestStockFactory once and registers the tokens above
-```
+### Create a club
+- Pair it with any stock, ETF, index or crypto that Yahoo Finance knows (NVDA, VOO, ^GSPC, BTC-USD…).
+- Choose the name, ticker (up to 5 letters), description and rules.
+- Add your Telegram, X and Discord links.
+- Choose free membership or a collectible membership pass.
+- Set the payout split between members, club ops and the founder, plus an optional ops wallet.
+- Pick a cover image or upload your own.
 
-The deploy uses the same `.deploy/devnet.json` key file as `scripts/deploy-sepolia.mjs` and needs Base Sepolia ETH. It writes the addresses back into `test-stocks.ts`. Commit that file, then redeploy the site.
+Creating a club is a single wallet approval.
+
+### Inside a club
+- **Overview and Feed:** posts, cheers, live price and the latest headlines.
+- **Holdings:** members claim 5 free test shares of the club's stock (once an hour per wallet). They sit in each member's own wallet; the club pools nothing. Value uses the Coinbase NAV when it is fresh, otherwise the last market price. If nobody has claimed that stock before, the same transaction creates its test token.
+- **Treasury and Governance:** members add test USDC to the club vault. Money leaves only after a member vote.
+- **Challenges, Members and Leaderboard:** rank clubs by activity score or by members' test holdings.
+
+### News to Telegram and Discord
+The club creator links a Telegram group or a Discord channel with a 6-digit code, then chooses:
+- **How often:** every 5 to 240 minutes.
+- **What gets sent:** headlines and the last move, headlines only, last move only, gains only, or losses only.
+
+### Stocks on Base
+The home page shows Coinbase's tokenized stocks on Base with a fresh NAV (prices only; nothing is bought). Stocks that already have a club are listed first.
+
+---
+
+## Contracts (Base Sepolia)
+
+| Contract | Address |
+|---|---|
+| StockClub registry (clubs, vaults, votes) | `0xb3449DfdF07BA1caBD62aF17db49670D08a12d7d` |
+| TestStockFactory (test tokens for any stock) | `0xddea6612c05452f2778a6dcc1760f04c4d3e6622` |
+| Test USDC | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` |
+
+Test stock tokens already created and registered in the factory:
+
+| Token | Stock | Address |
+|---|---|---|
+| tNVDAc | NVDA | `0xe6b1a554d928e1a86bf5e117949584c735694af6` |
+| tAAPLc | AAPL | `0x98c69371fab7186d53f895491653603906c73242` |
+| tTSLAc | TSLA | `0x139072761587bc378763fb32a6202526f7d3e867` |
+| tGOOGLc | GOOGL | `0x253ccbcab3e4f1ce9746bc09fb3a75d61c3b6b27` |
+| tMETAc | META | `0x838ad9af6caca287f02e1810968aeb2f39299d9c` |
+| tAMZNc | AMZN | `0x56d6a678929821577638132d5fd4fe001af319a4` |
+| tMSFTc | MSFT | `0x788c20acfc320d0f6ce4ef875fdfc364502868a0` |
+| tCOINc | COIN | `0x59820448d74b607dbef60c8f439398eb59fde48f` |
+| tETH-USDc | ETH-USD | `0x1B3e5710021292D178b071e5f6f702aC294eE0A5` |
+| tSOL-USDc | SOL-USD | `0xc2a757a47BE0135E816baABA86955Ff95466F29F` |
+
+Any other stock gets its token from the factory on its first claim.
+
+### TestStock
+`contracts/TestStock.sol` is a test-only ERC-20 that copies the part of Coinbase's B20 stock tokens that apps must handle: a WAD multiplier (`uiMultiplier`, 1e18 = 1.0) that turns raw balances into shares, so dividends and splits change share counts without changing balances. Read share counts with `balanceOfUI`. The factory owner can change the multiplier to simulate a dividend or split.
+
+---
 
 ## Stack
 
-TanStack Start on Vercel with Postgres. Clubs, posts and votes are stored server-side; treasury moves happen in the StockClub contract on Base Sepolia. `/api/holdings` reads each member's test-stock balance from Base Sepolia and values it at the Coinbase NAV or the last market price.
+- **App:** TanStack Start (React 19), deployed on Vercel.
+- **Data:** Postgres. Clubs, posts, members, votes and bot links are stored server-side; migrations live in `migrations/`.
+- **Chain:** Base Sepolia through viem. Wallet sign-in, club creation, deposits, votes and payouts go through the StockClub contract.
+- **Prices and news:** Yahoo Finance quotes and headlines; Coinbase's public tokenized-stock API for NAV.
+- **News schedule:** a Supabase `pg_cron` job calls `/api/telegram-poll` every 5 minutes. Each club is only posted to once its own interval has passed, and calls without a token run at most once a minute. A GitHub Action (`.github/workflows/news-poll.yml`) can call it too, proving itself with a GitHub-signed token.
+
+### API routes
+
+| Route | What it does |
+|---|---|
+| `/api/world` | Clubs, members, posts, votes and the signed-in wallet's state |
+| `/api/market` | Index and stock quotes plus Coinbase stock NAVs |
+| `/api/holdings` | Each member's test-stock balance and its value |
+| `/api/news` | Price and headlines for one stock |
+| `/api/search` | Stock search |
+| `/api/telegram`, `/api/discord` | Bot webhooks (linking with `/link` codes) |
+| `/api/telegram-poll` | Sends due news to linked groups and channels |
+
+### Environment variables (Vercel)
+
+| Name | Needed | What it's for |
+|---|---|---|
+| `DATABASE_URL` | Yes | Postgres connection |
+| `TELEGRAM_BOT_TOKEN` | For Telegram | Sends news and link replies |
+| `TELEGRAM_WEBHOOK_SECRET` | Recommended | Rejects fake Telegram webhook calls |
+| `DISCORD_BOT_TOKEN`, `DISCORD_PUBLIC_KEY`, `DISCORD_CLIENT_ID` | For Discord | Can also be stored in the `bot_config` table |
+| `CRON_SECRET` | Optional | Lets a scheduler skip the one-minute cooldown with `Authorization: Bearer <secret>` |
+
+---
+
+## Development
+
+```
+npm install
+npm run dev          # http://localhost:8080
+npm run typecheck
+npm run lint
+npm run build        # also runs database migrations
+```
+
+Without `DATABASE_URL`, the app uses a local PGlite database.
+
+### Contracts
+
+```
+npm run compile:club      # after editing contracts/StockClub.sol
+npm run compile:stock     # after editing contracts/TestStock.sol (token and factory)
+npm run deploy:stocks     # deploys any token in src/lib/stockclub/test-stocks.ts without an address
+npm run deploy:factory    # deploys TestStockFactory if none is set, and registers the tokens above
+```
+
+Deploy scripts read `.deploy/devnet.json` (`{ "privateKey": "0x..." }`, git-ignored) and need Base Sepolia ETH. They write addresses back into `src/lib/stockclub/test-stocks.ts`; commit that file and redeploy the site. Run them with `NODE_USE_ENV_PROXY=1` if you're behind a proxy.
+
+---
+
+## Before mainnet
+
+This is a testnet build. Before real money touches it:
+
+- **Voting:** free joins plus one-wallet-one-vote lets someone with many wallets vote a treasury to themselves. Weight votes by deposits, count members when a vote opens rather than at payout, or charge for membership.
+- **Payout gas:** splits loop over every member in one transaction, which will run out of gas for large clubs.
+- **Server checks:** deposit and vote records should also confirm the club id and the yes/no choice on-chain.
+- **Legal:** pooling people's money to buy stocks can count as running an investment fund (for example under Nigeria's ISA 2025). Coinbase's tokenized stocks are not offered to US persons or other restricted jurisdictions. Get legal advice first.
