@@ -53,8 +53,13 @@ export function useHoldings(): { holdings: HoldingsSnapshot; reload: () => void 
     };
   }, []);
   const reload = useCallback(() => {
-    pending = fetchHoldings(true).catch(() => EMPTY);
-    void pending.then((next) => listeners.forEach((fn) => fn(next)));
+    // Re-read now, then again a few seconds later in case the RPC node was a block behind.
+    const run = () => {
+      pending = fetchHoldings(true).catch(() => EMPTY);
+      void pending.then((next) => listeners.forEach((fn) => fn(next)));
+    };
+    run();
+    setTimeout(run, 4000);
   }, []);
   return { holdings, reload };
 }

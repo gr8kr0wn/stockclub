@@ -91,7 +91,7 @@ export async function loadHoldings(): Promise<HoldingsSnapshot> {
   return data;
 }
 
-/** Lets the page re-read Base after a faucet claim, at most every 10 seconds. */
+/** Lets the page re-read Base after a claim, at most every 2 seconds per server instance. */
 export function clearHoldingsCache(): void {
-  if (cache && Date.now() - cache.at > 10_000) cache = null;
+  if (cache && Date.now() - cache.at > 2_000) cache = null;
 }
