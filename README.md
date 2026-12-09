@@ -25,7 +25,8 @@ Creating a club is a single wallet approval.
 ### Inside a club
 - **Overview and Feed:** posts, cheers, live price and the latest headlines.
 - **Holdings:** members claim 5 free test shares of the club's stock (once an hour per wallet). They sit in each member's own wallet; the club pools nothing. Value uses the Coinbase NAV when it is fresh, otherwise the last market price. If nobody has claimed that stock before, the same transaction creates its test token.
-- **Treasury and Governance:** members add test USDC to the club vault. Money leaves only after a member vote.
+- **Vault (buy stock together):** members deposit test USDC and get vault shares. A member proposes "spend X USDC on the club's stock", members vote weighted by their vault shares, and a passed vote buys the stock into the vault. Anyone can cash out their slice of the stock and USDC to their own wallet, except while a vote they joined is still open.
+- **Treasury and Governance:** the original USDC treasury. Money leaves only after a member vote, as a payout or a split.
 - **Challenges, Members and Leaderboard:** rank clubs by activity score or by members' test holdings.
 
 ### News to Telegram and Discord
@@ -42,26 +43,20 @@ The home page shows Coinbase's tokenized stocks on Base with a fresh NAV (prices
 
 | Contract | Address |
 |---|---|
-| StockClub registry (clubs, vaults, votes) | `0xb3449DfdF07BA1caBD62aF17db49670D08a12d7d` |
-| TestStockFactory (test tokens for any stock) | `0xddea6612c05452f2778a6dcc1760f04c4d3e6622` |
+| StockClub registry (clubs, USDC treasury, payout votes) | `0xb3449DfdF07BA1caBD62aF17db49670D08a12d7d` |
+| StockVault (deposit, buy votes, cash out) | `0x8e00466f4f099bd69315acf6ea9885efb24f2b14` |
+| TestStockFactory (test tokens for any stock, mintable by the vault) | `0x272105adf3ef1967217b70ca24abb3737e1d9f73` |
 | Test USDC | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` |
 
-Test stock tokens already created and registered in the factory:
+Every stock gets its test token from the factory the first time someone claims it or a vault buys it. The tokens listed in `test-stocks.ts` belong to earlier factories and are no longer used by the app.
 
-| Token | Stock | Address |
-|---|---|---|
-| tNVDAc | NVDA | `0xe6b1a554d928e1a86bf5e117949584c735694af6` |
-| tAAPLc | AAPL | `0x98c69371fab7186d53f895491653603906c73242` |
-| tTSLAc | TSLA | `0x139072761587bc378763fb32a6202526f7d3e867` |
-| tGOOGLc | GOOGL | `0x253ccbcab3e4f1ce9746bc09fb3a75d61c3b6b27` |
-| tMETAc | META | `0x838ad9af6caca287f02e1810968aeb2f39299d9c` |
-| tAMZNc | AMZN | `0x56d6a678929821577638132d5fd4fe001af319a4` |
-| tMSFTc | MSFT | `0x788c20acfc320d0f6ce4ef875fdfc364502868a0` |
-| tCOINc | COIN | `0x59820448d74b607dbef60c8f439398eb59fde48f` |
-| tETH-USDc | ETH-USD | `0x1B3e5710021292D178b071e5f6f702aC294eE0A5` |
-| tSOL-USDc | SOL-USD | `0xc2a757a47BE0135E816baABA86955Ff95466F29F` |
-
-Any other stock gets its token from the factory on its first claim.
+### StockVault
+`contracts/StockVault.sol` holds a pot per club (by ticker):
+- **Deposit:** USDC in, vault shares out. Later deposits are priced at the vault's cost basis (USDC plus what its stock cost), since a testnet contract has no trusted live price.
+- **Buy vote:** a member proposes spending X USDC on N shares; the app fills N from the live price and voters approve that price. Votes are weighted by vault shares. A buy passes when more than half of the shares that existed at proposal time voted, and yes beats no.
+- **Lock:** voting locks your vault shares until that vote closes, so the same money cannot vote twice.
+- **Execute:** after the vote closes, anyone can run a passed buy. The USDC goes to the test stock factory and the vault receives the stock.
+- **Cash out:** burns your vault shares and sends your slice of the USDC and every stock the vault holds (up to 8 stocks per club).
 
 ### TestStock
 `contracts/TestStock.sol` is a test-only ERC-20 that copies the part of Coinbase's B20 stock tokens that apps must handle: a WAD multiplier (`uiMultiplier`, 1e18 = 1.0) that turns raw balances into shares, so dividends and splits change share counts without changing balances. Read share counts with `balanceOfUI`. The factory owner can change the multiplier to simulate a dividend or split.
@@ -118,7 +113,8 @@ Without `DATABASE_URL`, the app uses a local PGlite database.
 npm run compile:club      # after editing contracts/StockClub.sol
 npm run compile:stock     # after editing contracts/TestStock.sol (token and factory)
 npm run deploy:stocks     # deploys any token in src/lib/stockclub/test-stocks.ts without an address
-npm run deploy:factory    # deploys TestStockFactory if none is set, and registers the tokens above
+npm run deploy:factory    # (older flow) deploys TestStockFactory and registers the tokens above
+npm run deploy:vault      # deploys a mintable TestStockFactory plus StockVault and links them
 ```
 
 Deploy scripts read `.deploy/devnet.json` (`{ "privateKey": "0x..." }`, git-ignored) and need Base Sepolia ETH. They write addresses back into `src/lib/stockclub/test-stocks.ts`; commit that file and redeploy the site. Run them with `NODE_USE_ENV_PROXY=1` if you're behind a proxy.
@@ -131,8 +127,8 @@ Today the test tokens stand in for real stocks. The plan is for clubs on Base ma
 
 ### Where it's going
 
-1. **Clubs buy real stock by vote.** A new proposal type: "buy $X of NVDAc". When members pass it, the club contract swaps its USDC for the stock token on a Base DEX, with a minimum price checked against the Chainlink feed, and refuses to trade on a stale price when markets are closed.
-2. **Member share tokens.** Each deposit mints the member a club share token sized to what they put in. Votes are weighted by those shares instead of one wallet one vote, and members can redeem their slice of the club's stock and USDC.
+1. **Clubs buy real stock by vote.** Built on testnet as the Stock Vault. On mainnet, a passed "buy $X of NVDAc" vote swaps the vault's USDC for the real stock token on a Base DEX, with a minimum price checked against the Chainlink feed, and refuses to trade on a stale price when markets are closed.
+2. **Share-weighted votes and cash-out.** Built on testnet: vault shares sized to each deposit, share-weighted votes with locks, and cash-out of each member's slice. Mainnet adds live-price deposits and an audit.
 3. **Real treasury value.** The treasury shows actual on-chain stock balances times the live NAV, with the multiplier applied so share counts are always right.
 4. **Dividends that grow on their own.** Coinbase pays dividends by raising each token's multiplier, so a club's share count grows with no cash to hand out. Clubs will show it: "your club's NVDA grew from dividends".
 5. **Leaderboard by real returns.** Clubs ranked by how their actual portfolios perform, not just by activity.

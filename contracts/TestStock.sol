@@ -73,6 +73,15 @@ contract TestStock {
         _drip(who);
     }
 
+    /// The factory mints shares the vault bought. Test-only: there is no real backing.
+    function mint(address to, uint256 raw) external {
+        require(msg.sender == minter, "minter");
+        require(to != address(0), "to");
+        totalSupply += raw;
+        balanceOf[to] += raw;
+        emit Transfer(address(0), to, raw);
+    }
+
     function _drip(address who) private {
         require(block.timestamp >= lastFaucet[who] + FAUCET_COOLDOWN, "wait");
         lastFaucet[who] = block.timestamp;
@@ -120,6 +129,8 @@ contract TestStock {
 /// The factory owner keeps multiplier control of every token it creates.
 contract TestStockFactory {
     address public owner;
+    /// The StockVault allowed to buy shares. Test USDC it pays sits in this factory.
+    address public vault;
     mapping(bytes32 => address) public tokenOf;
     address[] public tokens;
 
@@ -127,6 +138,26 @@ contract TestStockFactory {
 
     constructor() {
         owner = msg.sender;
+    }
+
+    function setVault(address vault_) external {
+        require(msg.sender == owner, "owner");
+        vault = vault_;
+    }
+
+    /// Called by the vault after it sends test USDC here: mints `uiShares` of the stock to `to`.
+    function buy(string calldata underlying_, address to, uint256 uiShares) external returns (address token) {
+        require(msg.sender == vault && vault != address(0), "vault");
+        token = tokenOf[keccak256(bytes(underlying_))];
+        if (token == address(0)) token = create(underlying_);
+        TestStock(token).mint(to, TestStock(token).fromUIAmount(uiShares));
+    }
+
+    /// Owner can move test USDC the vault paid in.
+    function sweep(address erc20, address to, uint256 amount) external {
+        require(msg.sender == owner, "owner");
+        (bool ok, bytes memory ret) = erc20.call(abi.encodeWithSignature("transfer(address,uint256)", to, amount));
+        require(ok && (ret.length == 0 || abi.decode(ret, (bool))), "sweep");
     }
 
     function count() external view returns (uint256) {

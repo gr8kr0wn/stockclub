@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Empty, Mark } from "@/components/bits";
 import { TokenNote } from "@/components/market-bits";
 import {
@@ -16,8 +16,9 @@ import { useStock } from "@/lib/stockclub/store";
 import { shares, usd, useHoldings } from "@/lib/stockclub/holdings";
 import { BASE_EXPLORER } from "@/lib/stockclub/chain";
 import { factoryTicker } from "@/lib/stockclub/test-stocks";
+import { readVaultMe } from "@/lib/stockclub/wallet";
 
-const TABS = ["Overview", "Holdings", "Feed", "Treasury", "Challenges", "Governance", "Members"] as const;
+const TABS = ["Overview", "Holdings", "Vault", "Feed", "Treasury", "Challenges", "Governance", "Members"] as const;
 type Tab = (typeof TABS)[number];
 
 export function ClubView({ ticker }: { ticker: string }) {
@@ -240,8 +241,8 @@ export function ClubView({ ticker }: { ticker: string }) {
             <h2>{club.name} treasury</h2>
             <p className="fine">
               {registry
-                ? "USDC sits in the club contract. A passed vote can send it to one wallet, or split it by the percentages. The total drops when it is released. A vote does not buy a stock."
-                : "The treasury contract is not on Base yet. Deploy it before any USDC can move. A vote does not buy a stock."}
+                ? "USDC sits in the club contract. A passed vote can send it to one wallet, or split it by the percentages. The total drops when it is released. To buy stock together, use the Vault tab."
+                : "The treasury contract is not on Base yet. Deploy it before any USDC can move. To buy stock together, use the Vault tab."}
             </p>
             <div className="stat-row">
               <div>
@@ -477,6 +478,10 @@ export function ClubView({ ticker }: { ticker: string }) {
         />
       ) : null}
 
+      {tab === "Vault" ? (
+        <VaultPanel ticker={club.ticker} stockSymbol={club.stockSymbol} myAddress={wallet?.address ?? null} onConnect={openConnect} />
+      ) : null}
+
       {tab === "Members" ? (
         <ul className="member-list panel">
           {roster.map((person) => (
@@ -641,6 +646,252 @@ function HoldingsPanel({
       )}
     </div>
   );
+}
+
+function VaultPanel({
+  ticker,
+  stockSymbol,
+  myAddress,
+  onConnect,
+}: {
+  ticker: string;
+  stockSymbol: string | null;
+  myAddress: string | null;
+  onConnect: () => void;
+}) {
+  const { holdings, reload } = useHoldings();
+  const runVault = useStock((s) => s.vault);
+  const busy = useStock((s) => s.busy);
+  const [deposit, setDeposit] = useState("10");
+  const [spend, setSpend] = useState("");
+  const [minutes, setMinutes] = useState(10);
+  const [me, setMe] = useState<Awaited<ReturnType<typeof readVaultMe>>>(null);
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  const row = holdings.clubs.find((item) => item.ticker === ticker) ?? null;
+  const vault = row?.vault ?? null;
+  const underlying = row?.underlying ?? factoryTicker(stockSymbol);
+  const price = row?.price ?? null;
+  const buyIdsKey = (vault?.buys ?? []).map((b) => b.id).join(",");
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const refreshMe = useCallback(() => {
+    if (!myAddress) return;
+    const ids = buyIdsKey ? buyIdsKey.split(",").map(Number) : [];
+    void readVaultMe(myAddress as `0x${string}`, ticker, ids).then(setMe).catch(() => setMe(null));
+  }, [myAddress, ticker, buyIdsKey]);
+  useEffect(() => {
+    refreshMe();
+  }, [refreshMe]);
+
+  const act = (op: Parameters<typeof runVault>[0]) =>
+    void runVault(op).then((result) => {
+      if (result.ok) {
+        reload();
+        setTimeout(refreshMe, 1500);
+      }
+    });
+
+  if (!stockSymbol || !underlying) {
+    return (
+      <article className="panel">
+        <h2>Stock vault</h2>
+        <p className="muted">This club is not paired with a stock, so its vault has nothing to buy.</p>
+      </article>
+    );
+  }
+  if (!holdings.at) {
+    return (
+      <article className="panel">
+        <h2>Stock vault</h2>
+        <p className="muted">Reading Base Sepolia…</p>
+      </article>
+    );
+  }
+
+  const total = vault?.totalShares ?? 0;
+  const myShares = me?.shares ?? 0;
+  const myPct = total > 0 ? (myShares / total) * 100 : 0;
+  const locked = me && me.lockedUntil > now ? me.lockedUntil : 0;
+  const spendNum = Number(spend) || 0;
+  const sharesOut = price && spendNum > 0 ? spendNum / price : 0;
+  const tokenSymbol = `t${underlying}c`;
+
+  return (
+    <div className="stack">
+      <article className="panel holdings-head">
+        <p className="kicker">
+          <span>Testnet only · no value</span>
+        </p>
+        <h2>{ticker} stock vault</h2>
+        <p className="muted">
+          Members deposit USDC and get vault shares. They vote, weighted by those shares, to spend the USDC on {underlying}. Anyone can cash out their
+          slice of the stock and USDC at any time, except while a vote they joined is still open.
+        </p>
+        <div className="holdings-stats">
+          <span>
+            <b>{usd(vault?.value ?? 0)}</b> vault value
+          </span>
+          <span>
+            <b>{usd(vault?.usdc ?? 0)}</b> USDC
+          </span>
+          {(vault?.stocks ?? []).map((stock) => (
+            <span key={stock.token}>
+              <b>{shares(stock.shares)}</b> {stock.symbol} ({usd(stock.value)})
+            </span>
+          ))}
+          <span>
+            <b>{vault?.members.length ?? 0}</b> members
+          </span>
+        </div>
+      </article>
+
+      {myAddress ? (
+        <article className="panel holdings-head">
+          <h2>You</h2>
+          <div className="holdings-stats">
+            <span>
+              <b>{myPct.toFixed(1)}%</b> of the vault
+            </span>
+            <span>
+              <b>{usd((vault?.value ?? 0) * (myPct / 100))}</b> your slice
+            </span>
+            <span>
+              <b>{usd(me?.usdc ?? 0)}</b> test USDC in your wallet
+            </span>
+          </div>
+          <form
+            className="row-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              act({ kind: "deposit", ticker, dollars: Number(deposit) });
+            }}
+          >
+            <label>
+              Deposit test USDC
+              <input inputMode="decimal" value={deposit} onChange={(event) => setDeposit(event.target.value.replace(/[^\d.]/g, ""))} />
+            </label>
+            <button type="submit" className="btn btn-lime" disabled={busy || !(Number(deposit) > 0)}>
+              Deposit
+            </button>
+          </form>
+          <p className="fine">
+            Need test USDC? Get it free on Base Sepolia from{" "}
+            <a href="https://faucet.circle.com" target="_blank" rel="noreferrer">
+              faucet.circle.com
+            </a>
+            . The first deposit asks for two approvals: USDC spending, then the deposit.
+          </p>
+          {myShares > 0 ? (
+            <div className="holdings-actions">
+              <button type="button" className="btn btn-ghost" disabled={busy || locked > 0} onClick={() => act({ kind: "cashOut", ticker })}>
+                Cash out my slice
+              </button>
+              {locked ? <span className="muted">Locked until your vote closes ({timeLeft(locked - now)})</span> : null}
+            </div>
+          ) : null}
+        </article>
+      ) : (
+        <article className="panel">
+          <button type="button" className="btn btn-lime" onClick={onConnect}>
+            Connect to use the vault
+          </button>
+        </article>
+      )}
+
+      {myShares > 0 ? (
+        <form
+          className="panel row-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            act({ kind: "propose", ticker, underlying, dollars: spendNum, shares: sharesOut, minutes });
+          }}
+        >
+          <label>
+            Propose a buy: USDC to spend on {underlying}
+            <input inputMode="decimal" placeholder={`up to ${vault?.usdc ?? 0}`} value={spend} onChange={(event) => setSpend(event.target.value.replace(/[^\d.]/g, ""))} />
+          </label>
+          <label>
+            Vote length
+            <select value={minutes} onChange={(event) => setMinutes(Number(event.target.value))}>
+              <option value={10}>10 minutes</option>
+              <option value={60}>1 hour</option>
+              <option value={1440}>1 day</option>
+              <option value={4320}>3 days</option>
+            </select>
+          </label>
+          <button type="submit" className="btn btn-lime" disabled={busy || !price || spendNum <= 0 || spendNum > (vault?.usdc ?? 0)}>
+            Propose buy
+          </button>
+          <p className="fine">
+            {price ? `≈ ${shares(sharesOut)} ${tokenSymbol} at ${usd(price)} each, the live price now. Voters approve this price with their vote.` : `No live price for ${underlying} right now.`}
+          </p>
+        </form>
+      ) : null}
+
+      <article className="panel">
+        <h2>Buy votes</h2>
+        {(vault?.buys ?? []).length === 0 ? <p className="muted">No buy votes yet.</p> : null}
+        <ul className="stack">
+          {(vault?.buys ?? []).map((buy) => {
+            const open = now < buy.closesAt;
+            const cast = buy.yes + buy.no;
+            const pct = (n: number) => (buy.weightTotal > 0 ? Math.min(100, (n / buy.weightTotal) * 100) : 0);
+            const voted = me?.voted?.[buy.id];
+            const status = buy.executed ? "Bought" : open ? `Open · ${timeLeft(buy.closesAt - now)} left` : buy.passed ? "Passed · ready to buy" : "Did not pass";
+            return (
+              <li key={buy.id} className="vault-buy">
+                <div className="vote-meta">
+                  <strong>
+                    #{buy.id + 1}: {usd(buy.usdc)} → {shares(buy.shares)} t{buy.underlying}c
+                  </strong>
+                  <span>{status}</span>
+                </div>
+                <div className="vote-bar" title="Yes">
+                  <i style={{ width: `${pct(buy.yes)}%` }} />
+                </div>
+                <p className="fine">
+                  Yes {pct(buy.yes).toFixed(0)}% · No {pct(buy.no).toFixed(0)}% · Turnout {pct(cast).toFixed(0)}% (needs over 50%)
+                </p>
+                <div className="holdings-actions">
+                  {open && myShares > 0 && !voted ? (
+                    <>
+                      <button type="button" className="btn btn-lime" disabled={busy} onClick={() => act({ kind: "vote", ticker, buyId: buy.id, yes: true })}>
+                        Vote yes
+                      </button>
+                      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => act({ kind: "vote", ticker, buyId: buy.id, yes: false })}>
+                        Vote no
+                      </button>
+                    </>
+                  ) : null}
+                  {open && voted ? <span className="muted">You voted</span> : null}
+                  {!open && !buy.executed && buy.passed && myAddress ? (
+                    <button type="button" className="btn btn-lime" disabled={busy} onClick={() => act({ kind: "execute", ticker, buyId: buy.id })}>
+                      Buy {buy.underlying} now
+                    </button>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </article>
+    </div>
+  );
+}
+
+function timeLeft(seconds: number): string {
+  if (seconds <= 0) return "0s";
+  const d = Math.floor(seconds / 86400);
+  const h = Math.floor((seconds % 86400) / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (d) return `${d}d ${h}h`;
+  if (h) return `${h}h ${m}m`;
+  if (m) return `${m}m ${s}s`;
+  return `${s}s`;
 }
 
 function SplitMeter({ label, value }: { label: string; value: number }) {
