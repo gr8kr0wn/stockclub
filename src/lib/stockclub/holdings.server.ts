@@ -122,7 +122,20 @@ export async function loadHoldings(): Promise<HoldingsSnapshot> {
     const vault = await loadVault(club.ticker, memberAddresses, priceOf).catch(() => null);
     const token = underlying ? await tokenFor(underlying) : null;
     if (!underlying || !token) {
-      out.push({ ticker: club.ticker, token: null, underlying, price: null, priceSource: null, holders: [], totalShares: 0, value: null, vault });
+      // No test token yet, but the vault still needs a live price to propose a buy.
+      const nav = underlying ? market?.tokens.find((item) => item.ticker === underlying && item.nav != null && !item.stale) : null;
+      const price = nav?.nav ?? (underlying ? await lastPrice(underlying) : null);
+      out.push({
+        ticker: club.ticker,
+        token: null,
+        underlying,
+        price,
+        priceSource: nav ? "nav" : price == null ? null : "market",
+        holders: [],
+        totalShares: 0,
+        value: null,
+        vault,
+      });
       continue;
     }
     const addresses = members.filter((row) => row.ticker === club.ticker).map((row) => row.address as Address);
