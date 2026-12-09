@@ -63,6 +63,10 @@ Every stock gets its test token from the factory the first time someone claims i
 
 ---
 
+## Base Builder Code
+
+Every transaction the app sends (club creation, deposits, votes, buys, cash-outs, faucet claims) carries StockClub's Base Builder Code `bc_hoo4i57a` as an ERC-8021 calldata suffix, so base.dev attributes the activity to StockClub. See `src/lib/stockclub/builder-code.ts`.
+
 ## Stack
 
 - **App:** TanStack Start (React 19), deployed on Vercel.

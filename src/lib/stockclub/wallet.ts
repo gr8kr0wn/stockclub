@@ -14,6 +14,7 @@ import { baseSepolia } from "viem/chains";
 import { CLUB_ABI, CLUB_BYTECODE } from "./club-bytecode";
 import { STOCK_VAULT_ABI, TEST_STOCK_ABI, TEST_STOCK_FACTORY_ABI } from "./test-stock-bytecode";
 import { STOCK_VAULT, TEST_STOCK_FACTORY } from "./test-stocks";
+import { BUILDER_SUFFIX } from "./builder-code";
 import { BASE_CHAIN_HEX, BASE_EXPLORER, BASE_NAME, BASE_RPC, BASE_USDC } from "./chain";
 
 type Provider = {
@@ -84,12 +85,12 @@ export async function connectAccount(kind: "browser" | "coinbase"): Promise<{ pr
 }
 
 export async function signIn(provider: Provider, address: Address, message: string): Promise<Hex> {
-  const client = createWalletClient({ account: address, chain: baseSepolia, transport: custom(provider) });
+  const client = createWalletClient({ account: address, chain: baseSepolia, transport: custom(provider), dataSuffix: BUILDER_SUFFIX });
   return client.signMessage({ account: address, message });
 }
 
 export async function deployTreasury(provider: Provider, address: Address): Promise<Hex> {
-  const client = createWalletClient({ account: address, chain: baseSepolia, transport: custom(provider) });
+  const client = createWalletClient({ account: address, chain: baseSepolia, transport: custom(provider), dataSuffix: BUILDER_SUFFIX });
   return client.deployContract({
     abi: CLUB_ABI,
     bytecode: CLUB_BYTECODE,
@@ -106,7 +107,7 @@ export async function depositUsdc(
   ticker: string,
   dollars: number,
 ): Promise<Hex> {
-  const client = createWalletClient({ account: address, chain: baseSepolia, transport: custom(provider) });
+  const client = createWalletClient({ account: address, chain: baseSepolia, transport: custom(provider), dataSuffix: BUILDER_SUFFIX });
   const units = BigInt(dollars) * 1_000_000n;
   const clubId = keccak256(toBytes(ticker));
   const approve = encodeFunctionData({
@@ -124,7 +125,7 @@ export async function depositUsdc(
 }
 
 function clubClient(provider: Provider, address: Address) {
-  return createWalletClient({ account: address, chain: baseSepolia, transport: custom(provider) });
+  return createWalletClient({ account: address, chain: baseSepolia, transport: custom(provider), dataSuffix: BUILDER_SUFFIX });
 }
 
 const reader = () => createPublicClient({ chain: baseSepolia, transport: http(BASE_RPC) });
