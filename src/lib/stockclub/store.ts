@@ -3,7 +3,7 @@ import { persist } from "zustand/middleware";
 import type { Challenge, Club, Contribution, MemberRow, Membership, Post, Proposal, Split, Wallet } from "./model";
 import { CLUB_REGISTRY } from "./chain";
 import { factoryTicker } from "./test-stocks";
-import { claimNewStock, claimShare, claimTestShares, connectAccount, deployTreasury, depositUsdc, ensureMember, executeSpend, proposeSpend, proposeSplit, signIn, voteSpend } from "./wallet";
+import { runVault, type VaultOp, claimNewStock, claimShare, claimTestShares, connectAccount, deployTreasury, depositUsdc, ensureMember, executeSpend, proposeSpend, proposeSplit, signIn, voteSpend } from "./wallet";
 
 export type CreateInput = {
   name: string;
@@ -60,6 +60,7 @@ type StockState = {
   mintAndJoin: (ticker: string) => Promise<Result>;
   testFaucet: (token: string) => Promise<Result>;
   claimStock: (stockSymbol: string) => Promise<Result>;
+  vault: (op: VaultOp) => Promise<Result>;
   createClub: (input: CreateInput) => Promise<Result>;
   contribute: (ticker: string, amount: number) => Promise<Result>;
   deploy: () => Promise<Result>;
@@ -374,6 +375,39 @@ export const useStock = create<StockState>()(
         if (!ready.ok) return ready;
         set({ busy: false, notice: "This wallet is registered on the treasury." });
         return ready;
+      },
+      vault: async (op) => {
+        const kind = get().providerKind;
+        if (!get().wallet || !kind) return { ok: false, reason: "Connect a wallet first." };
+        set({ busy: true });
+        const done: Record<VaultOp["kind"], string> = {
+          deposit: "USDC is in the club vault. Your vault shares went up.",
+          propose: "Buy vote is open. Members vote with their vault shares.",
+          vote: "Vote counted. Your vault shares stay locked until the vote closes.",
+          execute: "Done. The vault bought the stock.",
+          cashOut: "Cashed out. Your slice of the stock and USDC is in your wallet.",
+        };
+        try {
+          const { provider, address } = await connectAccount(kind);
+          await runVault(provider, address, op);
+          set({ busy: false, notice: done[op.kind] });
+          return { ok: true };
+        } catch (error) {
+          const raw = error instanceof Error ? error.message : "The wallet rejected it.";
+          const known: [RegExp, string][] = [
+            [/locked/, "Your shares are locked until the votes you joined close."],
+            [/voted/, "You already voted on this one."],
+            [/lost/, "This vote did not pass: it needs more than half the shares to vote, and more yes than no."],
+            [/open/, "The vote is still open."],
+            [/member/, "Deposit into the vault first. Only vault members can do that."],
+            [/window/, "Pick a vote length between 6 minutes and 30 days."],
+            [/amount/, "That's more USDC than the vault holds."],
+            [/stocks/, "This vault already holds the maximum of 8 different stocks."],
+          ];
+          const reason = known.find(([re]) => re.test(raw))?.[1] ?? raw;
+          set({ busy: false, notice: reason });
+          return { ok: false, reason };
+        }
       },
       claimStock: async (stockSymbol) => {
         const kind = get().providerKind;

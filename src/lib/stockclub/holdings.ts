@@ -14,9 +14,40 @@ export type ClubHoldings = {
   holders: Holder[];
   totalShares: number;
   value: number | null;
+  vault?: ClubVault | null;
 };
 
-export type HoldingsSnapshot = { clubs: ClubHoldings[]; at: string | null };
+export type VaultStock = { token: string; symbol: string; underlying: string; shares: number; price: number | null; value: number | null };
+
+export type VaultBuy = {
+  id: number;
+  author: string;
+  underlying: string;
+  usdc: number;
+  /** Stock shares this buy gets, at the proposer's price. */
+  shares: number;
+  closesAt: number;
+  executed: boolean;
+  /** Vote weight in vault shares; weightTotal is the vault's shares when it was proposed. */
+  yes: number;
+  no: number;
+  weightTotal: number;
+  passed: boolean;
+};
+
+export type ClubVault = {
+  /** Vault shares are counted in USDC units of what was deposited. */
+  totalShares: number;
+  usdc: number;
+  cost: number;
+  stocks: VaultStock[];
+  /** USDC left plus each stock at its live price. */
+  value: number;
+  members: { address: string; shares: number; lockedUntil: number }[];
+  buys: VaultBuy[];
+};
+
+export type HoldingsSnapshot = { clubs: ClubHoldings[]; at: string | null; vault?: string | null };
 
 const EMPTY: HoldingsSnapshot = { clubs: [], at: null };
 

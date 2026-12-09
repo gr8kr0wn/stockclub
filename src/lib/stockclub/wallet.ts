@@ -12,8 +12,8 @@ import {
 } from "viem";
 import { baseSepolia } from "viem/chains";
 import { CLUB_ABI, CLUB_BYTECODE } from "./club-bytecode";
-import { TEST_STOCK_ABI, TEST_STOCK_FACTORY_ABI } from "./test-stock-bytecode";
-import { TEST_STOCK_FACTORY } from "./test-stocks";
+import { STOCK_VAULT_ABI, TEST_STOCK_ABI, TEST_STOCK_FACTORY_ABI } from "./test-stock-bytecode";
+import { STOCK_VAULT, TEST_STOCK_FACTORY } from "./test-stocks";
 import { BASE_CHAIN_HEX, BASE_EXPLORER, BASE_NAME, BASE_RPC, BASE_USDC } from "./chain";
 
 type Provider = {
@@ -261,4 +261,83 @@ export async function claimNewStock(provider: Provider, address: Address, underl
   const receipt = await reader().waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error("The claim failed. Each wallet can claim once an hour.");
   return hash;
+}
+
+export type VaultOp =
+  | { kind: "deposit"; ticker: string; dollars: number }
+  | { kind: "propose"; ticker: string; underlying: string; dollars: number; shares: number; minutes: number }
+  | { kind: "vote"; ticker: string; buyId: number; yes: boolean }
+  | { kind: "execute"; ticker: string; buyId: number }
+  | { kind: "cashOut"; ticker: string };
+
+const ERC20_READ = [
+  { type: "function", name: "allowance", stateMutability: "view", inputs: [{ type: "address" }, { type: "address" }], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "balanceOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] },
+] as const;
+
+/** Runs one stock-vault action and waits for Base Sepolia to confirm it. */
+export async function runVault(provider: Provider, address: Address, op: VaultOp): Promise<Hex> {
+  if (!STOCK_VAULT) throw new Error("The stock vault is not deployed yet.");
+  const vault = STOCK_VAULT as Address;
+  const id = keccak256(toBytes(op.ticker));
+  const client = clubClient(provider, address);
+  const chain = reader();
+  const send = async (to: Address, data: Hex) => {
+    const hash = await client.sendTransaction({ account: address, chain: baseSepolia, to, data });
+    const receipt = await chain.waitForTransactionReceipt({ hash });
+    if (receipt.status !== "success") throw new Error("Base Sepolia rejected the transaction.");
+    return hash;
+  };
+  const call = (functionName: string, args: readonly unknown[]) =>
+    send(vault, encodeFunctionData({ abi: STOCK_VAULT_ABI, functionName: functionName as never, args: args as never }));
+
+  switch (op.kind) {
+    case "deposit": {
+      const units = BigInt(Math.round(op.dollars * 1_000_000));
+      if (units <= 0n) throw new Error("Enter an amount.");
+      const have = await chain.readContract({ address: BASE_USDC as Address, abi: ERC20_READ, functionName: "balanceOf", args: [address] });
+      if (have < units) throw new Error("Not enough test USDC in this wallet. Get some from the Circle faucet.");
+      const allowed = await chain.readContract({ address: BASE_USDC as Address, abi: ERC20_READ, functionName: "allowance", args: [address, vault] });
+      if (allowed < units) {
+        await send(BASE_USDC as Address, encodeFunctionData({ abi: USDC_ABI, functionName: "approve", args: [vault, units] }));
+      }
+      return call("deposit", [id, units]);
+    }
+    case "propose": {
+      const usdc = BigInt(Math.round(op.dollars * 1_000_000));
+      const shares = BigInt(Math.floor(op.shares * 1e6)) * 10n ** 12n;
+      if (usdc <= 0n || shares <= 0n) throw new Error("Enter an amount.");
+      const closesAt = BigInt(Math.floor(Date.now() / 1000) + Math.max(6, op.minutes) * 60);
+      return call("proposeBuy", [id, op.underlying, usdc, shares, closesAt]);
+    }
+    case "vote":
+      return call("vote", [id, BigInt(op.buyId), op.yes]);
+    case "execute":
+      return call("execute", [id, BigInt(op.buyId)]);
+    case "cashOut": {
+      const mine = await chain.readContract({ address: vault, abi: STOCK_VAULT_ABI, functionName: "sharesOf", args: [id, address] });
+      if (mine <= 0n) throw new Error("You have nothing in this vault.");
+      return call("cashOut", [id, mine]);
+    }
+  }
+}
+
+/** The connected wallet's vault state, read straight from Base Sepolia. */
+export async function readVaultMe(address: Address, ticker: string, buyIds: number[]) {
+  if (!STOCK_VAULT) return null;
+  const vault = STOCK_VAULT as Address;
+  const id = keccak256(toBytes(ticker));
+  const chain = reader();
+  const [shares, lockedUntil, usdc, voted] = await Promise.all([
+    chain.readContract({ address: vault, abi: STOCK_VAULT_ABI, functionName: "sharesOf", args: [id, address] }),
+    chain.readContract({ address: vault, abi: STOCK_VAULT_ABI, functionName: "lockedUntil", args: [id, address] }),
+    chain.readContract({ address: BASE_USDC as Address, abi: ERC20_READ, functionName: "balanceOf", args: [address] }),
+    Promise.all(buyIds.map((buyId) => chain.readContract({ address: vault, abi: STOCK_VAULT_ABI, functionName: "hasVoted", args: [id, BigInt(buyId), address] }))),
+  ]);
+  return {
+    shares: Number(shares) / 1e6,
+    lockedUntil: Number(lockedUntil),
+    usdc: Number(usdc) / 1e6,
+    voted: Object.fromEntries(buyIds.map((buyId, i) => [buyId, voted[i]])) as Record<number, boolean>,
+  };
 }

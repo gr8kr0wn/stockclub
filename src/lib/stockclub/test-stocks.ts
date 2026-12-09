@@ -4,7 +4,10 @@
  * `underlying` is the real ticker a club is paired with (Yahoo style, e.g. BRK-B).
  */
 /** Creates a test token for any stock on demand. scripts/deploy-test-factory.mjs sets this. */
-export const TEST_STOCK_FACTORY: string | null = "0xddea6612c05452f2778a6dcc1760f04c4d3e6622";
+/** Club stock vaults: deposit USDC, vote to buy stock, cash out. scripts/deploy-vault.mjs sets this. */
+export const STOCK_VAULT: string | null = "0x8e00466f4f099bd69315acf6ea9885efb24f2b14";
+
+export const TEST_STOCK_FACTORY: string | null = "0x272105adf3ef1967217b70ca24abb3737e1d9f73";
 
 export type TestStockInfo = {
   underlying: string;

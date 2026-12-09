@@ -22,7 +22,8 @@
     "compile:club": "node scripts/compile-club.mjs",
     "compile:stock": "node scripts/compile-test-stock.mjs",
     "deploy:stocks": "node --experimental-strip-types scripts/deploy-test-stocks.mjs",
-    "deploy:factory": "node --experimental-strip-types scripts/deploy-test-factory.mjs"
+    "deploy:factory": "node --experimental-strip-types scripts/deploy-test-factory.mjs",
+    "deploy:vault": "node --experimental-strip-types scripts/deploy-vault.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.4",
